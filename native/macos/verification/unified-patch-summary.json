@@ -1,0 +1,10 @@
+{
+  "chromium_revision": "d864cf709544129e9a4f101247d08628a864dcc5",
+  "boringssl_revision": "c88440cb71fa8bd7d758f6bd4fe14541acc81bdd",
+  "patch_sha256": "82e0454d4fc5a118ef1d05a9204a42d64281a1ff314c0ab9cfbe85e3cfc5c203",
+  "files": 44,
+  "baseline": "pristine Git objects from the pinned Chromium and BoringSSL revisions",
+  "apply": "passed",
+  "repeat_apply": "passed",
+  "exact_match_to_tested_source": "passed"
+}

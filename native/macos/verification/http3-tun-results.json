@@ -1,0 +1,114 @@
+[
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 1,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "server_trace": []
+  },
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 2,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "server_trace": []
+  },
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 3,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "server_trace": []
+  },
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 4,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "server_trace": []
+  },
+  {
+    "url": "https://www.cloudflare.com/cdn-cgi/trace",
+    "attempt": 1,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://www.cloudflare.com/cdn-cgi/trace",
+    "attempt": 2,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://www.cloudflare.com/cdn-cgi/trace",
+    "attempt": 3,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://www.cloudflare.com/cdn-cgi/trace",
+    "attempt": 4,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 1,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 2,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 3,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 4,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_trace": [
+      "http=http/2"
+    ]
+  }
+]

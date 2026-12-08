@@ -1,0 +1,4 @@
+........................................................................ [ 62%]
+...........................................                              [100%]
+- generated xml file: /Users/apple/Desktop/hitgithub/hitcronet/native/macos/verification/profiles-regression.xml -
+115 passed in 19.37s

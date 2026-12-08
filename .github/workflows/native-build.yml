@@ -1,0 +1,130 @@
+name: Build native Windows and Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform
+        type: choice
+        options:
+          - both
+          - windows-x64
+          - linux-x64
+        default: both
+      jobs:
+        description: Ninja parallel jobs per runner
+        type: choice
+        options: ['2', '4', '6', '8', '12', '16']
+        default: '6'
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          targets = [
+              {'target': 'windows-x64', 'os': 'Windows', 'source_variable': 'HITCRONET_WINDOWS_SOURCE'},
+              {'target': 'linux-x64', 'os': 'Linux', 'source_variable': 'HITCRONET_LINUX_SOURCE'},
+          ]
+          selected = [target for target in targets if os.environ['PLATFORM'] in ('both', target['target'])]
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('matrix=' + json.dumps({'include': selected}) + '\n')
+          PY
+
+  build:
+    name: ${{ matrix.target }}
+    needs: select
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    runs-on: [self-hosted, '${{ matrix.os }}', X64, hitcronet]
+    timeout-minutes: 1440
+    concurrency:
+      group: native-build-${{ matrix.target }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHROMIUM_SOURCE: ${{ vars[matrix.source_variable] }}
+      NATIVE_TARGET: ${{ matrix.target }}
+      BUILD_JOBS: ${{ inputs.jobs }}
+      DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
+
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Validate runner configuration
+        run: |
+          python - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          source = os.environ.get('CHROMIUM_SOURCE')
+          if not source:
+              raise SystemExit('Set the platform repository variable HITCRONET_WINDOWS_SOURCE or HITCRONET_LINUX_SOURCE to the prepared Chromium src directory.')
+          if not (Path(source) / 'chrome/VERSION').is_file():
+              raise SystemExit(f'Chromium source directory is missing: {source}')
+          for tool in ('git', 'gn', 'ninja', 'openssl'):
+              if not shutil.which(tool):
+                  raise SystemExit(f'Required tool is missing from runner PATH: {tool}')
+          output = Path(source) / 'out' / ('HitCronet-' + os.environ['NATIVE_TARGET'])
+          for name in ('hitcronet-build.json', 'hitcronet-tests.xml'):
+              (output / name).unlink(missing_ok=True)
+          PY
+          python -m pip install -e '.[dev]'
+          python native/build.py check --source "$CHROMIUM_SOURCE"
+
+      - name: Build and verify native library
+        run: |
+          mkdir -p artifacts
+          set -o pipefail
+          python native/build.py build \
+            --source "$CHROMIUM_SOURCE" \
+            --target "$NATIVE_TARGET" \
+            --jobs "$BUILD_JOBS" --test 2>&1 | tee artifacts/build.log
+
+      - name: Collect library and verification reports
+        if: always()
+        env:
+          BUILD_STATUS: ${{ job.status }}
+        run: |
+          python - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          output = Path(os.environ['CHROMIUM_SOURCE']) / 'out' / ('HitCronet-' + os.environ['NATIVE_TARGET'])
+          dest = Path('artifacts')
+          dest.mkdir(exist_ok=True)
+          # Only collect this run's library after build AND verification succeeded.
+          if os.environ['BUILD_STATUS'] == 'success':
+              for pattern in ('cronet.*.dll', 'libcronet.*.so', 'hitcronet-build.json'):
+                  for file in output.glob(pattern):
+                      shutil.copy2(file, dest / file.name)
+          report = output / 'hitcronet-tests.xml'
+          if report.is_file():
+              shutil.copy2(report, dest / report.name)
+          shutil.copy2('native/THIRD_PARTY_NOTICES.txt', dest / 'THIRD_PARTY_NOTICES.txt')
+          PY
+
+      - name: Upload build artifacts and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hitcronet-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14

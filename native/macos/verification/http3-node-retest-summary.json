@@ -1,0 +1,24 @@
+{
+  "protocols": {
+    "h2": 12
+  },
+  "quic_packets_sent": 6,
+  "quic_packets_received": 0,
+  "proxy_results": [
+    {
+      "proxy_info": "DIRECT"
+    }
+  ],
+  "quic_close": [
+    {
+      "details": "No recent network activity after 4004963us. Timeout:4s num_undecryptable_packets: 0 {}",
+      "from_peer": false,
+      "quic_error": 25
+    },
+    {
+      "details": "No recent network activity after 4004963us. Timeout:4s num_undecryptable_packets: 0 {}",
+      "from_peer": false,
+      "quic_error": 25
+    }
+  ]
+}

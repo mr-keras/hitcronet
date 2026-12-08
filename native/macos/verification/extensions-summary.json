@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-08",
+  "platform": "macOS arm64",
+  "chromium": "145.0.7632.218",
+  "library_path": "/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/libcronet.145.0.7632.218.dylib",
+  "sha256": "f209ff2a58015d582e8f0e5f449dedfb1a4c7923d807467194e0dd43e5648821",
+  "library_size_bytes": 30311488,
+  "test_command": "HITCRONET_TEST_LIBRARY=<library_path> python3 -m pytest -q",
+  "pytest_result": "64 passed in 7.78s",
+  "verified": [
+    "POST/JSON/form",
+    "2 MiB file upload",
+    "multipart upload",
+    "307 rewind",
+    "Cookie domain/path/secure/expiry",
+    "cross-host credential stripping",
+    "streaming and file download",
+    "asyncio and cancellation",
+    "HTTP proxy authentication",
+    "HTTPS CONNECT authentication",
+    "SOCKS5 RFC1929 authentication",
+    "WS/WSS text and binary messages",
+    "HTTP/WSS certificate verification default and opt-out",
+    "WebSocket receive and connection cancellation",
+    "TLS 1.2 cipher order / groups / ALPS ClientHello bytes"
+  ],
+  "limitations": [
+    "Only macOS arm64 tested",
+    "HTTP/3 not verified successfully",
+    "TLS 1.3 cipher ordering not configurable",
+    "Custom CA and client certificates not implemented",
+    "HTTPS proxy transport not separately tested",
+    "QUIC custom TLS behavior not tested",
+    "WebSocket handshake Set-Cookie not extracted; received message queue is unbounded"
+  ]
+}

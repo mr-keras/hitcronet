@@ -1,0 +1,229 @@
+{
+  "chromium_version": "145.0.7632.218",
+  "chromium_revision": "d864cf709544129e9a4f101247d08628a864dcc5",
+  "boringssl_revision": "c88440cb71fa8bd7d758f6bd4fe14541acc81bdd",
+  "patch": "0001-hitcronet-145.patch",
+  "patch_sha256": "82e0454d4fc5a118ef1d05a9204a42d64281a1ff314c0ab9cfbe85e3cfc5c203",
+  "files": [
+    {
+      "path": "components/cronet/BUILD.gn",
+      "before_sha256": "c30563651afaec7d30ce6b4a63dec584adfec37b08eefeddb5a641407fda1725",
+      "after_sha256": "4f9fc71a7a307623263826efeff8bc7755646eb1607b23fc4c313b6edbd91319"
+    },
+    {
+      "path": "components/cronet/cronet_context.cc",
+      "before_sha256": "a2422cb2a6ce63623d076e03a24b2230e3a2375b39abf0a0bfce9e252715239a",
+      "after_sha256": "528e614ea44531e4c23784bc4933e0dbe58aa1ebeee2cd5052478edd238288f2"
+    },
+    {
+      "path": "components/cronet/cronet_global_state_stubs.cc",
+      "before_sha256": "d764a477c7d4bdb884c7b8e68f736a6d1943d5a50b807ab4fc637a078187a3b8",
+      "after_sha256": "192d1fc252f93666937d63a9db853bbb113c5aaaeeaa1238f1810c8877680c0c"
+    },
+    {
+      "path": "components/cronet/cronet_proxy_delegate.cc",
+      "before_sha256": "4518e03a4ea5ffacc904e4ed959727a4743e378947d695122098fa2293fc9ddf",
+      "after_sha256": "43875b1536354802862c7826ae2dac2ecc01aa2326d238effc62405f5c96cafc"
+    },
+    {
+      "path": "components/cronet/cronet_proxy_delegate.h",
+      "before_sha256": "f9a2f687a9979355387eaa793dcd7a89fe48ddedd72360c12a387515edd12302",
+      "after_sha256": "6b6c05698e47cff6857626ee78bbe10ab7218ca564c044912eeaf4a2d5f039f1"
+    },
+    {
+      "path": "components/cronet/cronet_ssl_config_service.cc",
+      "before_sha256": null,
+      "after_sha256": "eb9408a16f143df5e9709208502bcca4f8b78b888b1ceae2b1a22e21e1c77902"
+    },
+    {
+      "path": "components/cronet/cronet_ssl_config_service.h",
+      "before_sha256": null,
+      "after_sha256": "ffab79962954ce0cadda8792bd896c38bbdc5d0cddebaef8eba78a16bc0d81b7"
+    },
+    {
+      "path": "components/cronet/cronet_url_request.cc",
+      "before_sha256": "d4f711e874ff701e5b7e003682ea76e8ff0c901ee93c11e3516671581fb3904d",
+      "after_sha256": "767b1936e4cacf415c81d082ef3f76f5b449c3fc7da856856d5a4c818b16843b"
+    },
+    {
+      "path": "components/cronet/cronet_url_request.h",
+      "before_sha256": "2f2dff2f5f4eff1853e318cae8279a7d122cef18598ef3152150ba2222747cd6",
+      "after_sha256": "33f33a3318a0e2af1d9eb232a1649cffd5196642603218064857f8f5928be9d1"
+    },
+    {
+      "path": "components/cronet/native/BUILD.gn",
+      "before_sha256": "f6de8109c74202237dc47ea78eab11cae7cc333bca9d8bf210ae8d8866729a42",
+      "after_sha256": "84acf231d0e232d579f237e44c3884eadd15ce11f0bf2dfbea6a464bc8b2150c"
+    },
+    {
+      "path": "components/cronet/native/cronet.idl",
+      "before_sha256": "ba4885d052f6fb50b78729e33702f31480505dcd39a34679118ce5ad2ba80582",
+      "after_sha256": "4b84a5c80a2b385afca73b89d33023cb37cce4fb84d58f951516702ee614ba48"
+    },
+    {
+      "path": "components/cronet/native/cronet_websocket.cc",
+      "before_sha256": null,
+      "after_sha256": "c84e384a715df5bb64291cd75287024f495da1ee0d41806233b3d8043568359b"
+    },
+    {
+      "path": "components/cronet/native/cronet_websocket.h",
+      "before_sha256": null,
+      "after_sha256": "3f27f2deb46350a13156f493ab665adfe9bf60ea147741d6db8fb8464d59d7ef"
+    },
+    {
+      "path": "components/cronet/native/engine.cc",
+      "before_sha256": "602ee60c2128a023dee944947b56798ec5a4824b04016ccf5b5b697e23b71c7f",
+      "after_sha256": "85bcf3547e8801d5fc4a7546cf041daa5669f462acbf49f030c2ac5bc42b492d"
+    },
+    {
+      "path": "components/cronet/native/generated/cronet.idl_c.h",
+      "before_sha256": "b7e7c90b3810a78ccd6c74a7a4d5f6fedf62fc889da3ad13a82d4d227ee4c096",
+      "after_sha256": "de632db63778a4b51a45bcc07af408d119b0d993941cac41c83bd628d0491ff7"
+    },
+    {
+      "path": "components/cronet/native/generated/cronet.idl_impl_struct.cc",
+      "before_sha256": "77f982674131f8ff5356cca4da9dfb1b3e5a9bb37fcb86e4def48b1aa619f6bc",
+      "after_sha256": "7cc48c61f4ee9e17de7a1ee713cc6473ba39b286242835cd3945430a5ebb9cd4"
+    },
+    {
+      "path": "components/cronet/native/generated/cronet.idl_impl_struct.h",
+      "before_sha256": "8d6b50dfce05df8c08a1278d012f6df8303b4b59c3b1da64181f1846b0148516",
+      "after_sha256": "5e8a8ce2f4b5747c5c6e3fe51efc85fe160fcd7c36ec8d1486d9bee1b68e2c2a"
+    },
+    {
+      "path": "components/cronet/native/include/cronet_websocket_c.h",
+      "before_sha256": null,
+      "after_sha256": "754a605930b3a42dbd3578b0ea4c6ed37c288b06bbe62ab80954c3e9c9b9b0a1"
+    },
+    {
+      "path": "components/cronet/native/include/headers.gni",
+      "before_sha256": "0333a86627a2654ca08b36f8c3e06de203963cd1f92aac51fd66aa76f9ceaf08",
+      "after_sha256": "52d3b5cba33b38f8f5b324c7af61ef8472a1decc693ea639c0435946b1a8b835"
+    },
+    {
+      "path": "components/cronet/native/url_request.cc",
+      "before_sha256": "1ced1df53f50e96c0a91378205f0b8e3cca15d33970e8f9bfd0b9848c39aaf25",
+      "after_sha256": "aecd69b370625e31f0ec108b45011a236c246ac21f6605efbd9e0e94b6101eec"
+    },
+    {
+      "path": "components/cronet/proto/request_context_config.proto",
+      "before_sha256": "70dbdddddd10348d4c3790802eb64e0432420edb753ec83a14fea20cc90d218f",
+      "after_sha256": "09c24f36184b933c87f634aced71ad2fea766836aef7b1cb7091827a70c2e12c"
+    },
+    {
+      "path": "components/cronet/tls_cipher_suite_mapper.cc",
+      "before_sha256": null,
+      "after_sha256": "63f1dc20e9d175f8485b51816a146a2e0f7d223a30b84fe8cb7cb98db21377ba"
+    },
+    {
+      "path": "components/cronet/tls_cipher_suite_mapper.h",
+      "before_sha256": null,
+      "after_sha256": "db8ebe02984bc9518e2dad5007b4aee17bccb1a6531c19b7ff96aa82314f26c7"
+    },
+    {
+      "path": "components/cronet/tls_curve_mapper.cc",
+      "before_sha256": null,
+      "after_sha256": "bee35fab910c37e6c2236ab9f9c66fde3247ad11db54e63ea39c9525d420363a"
+    },
+    {
+      "path": "components/cronet/tls_curve_mapper.h",
+      "before_sha256": null,
+      "after_sha256": "0f64155e8b1924eb0df40b196744c00b987292d694989a6a8d8aaad184927191"
+    },
+    {
+      "path": "components/cronet/url_request_context_config.cc",
+      "before_sha256": "bbc5a00952a93bfe6515a257991ad6668aa05ca249e00e9398d38323c596aeff",
+      "after_sha256": "12ffa2a363ef38904357975862695f8f3228aa55da888abcb55945b1f7f72be2"
+    },
+    {
+      "path": "components/cronet/url_request_context_config.h",
+      "before_sha256": "2f2dc406f50d87d36643cf9a2d23322423db4cd2c0daf1bc426df56e7c417c5b",
+      "after_sha256": "ab36b91286fbc4150eaa8d0bf2d081af6c5ab1dcc5a0b6624bcc1bbbf1754e64"
+    },
+    {
+      "path": "components/cronet/url_request_context_config_unittest.cc",
+      "before_sha256": "6f9255c24f2c04d385642a49fa3a9c042e8a0f4e097b8755c947691c1e580905",
+      "after_sha256": "8bc872b02a3d3ac18da03cfb4c25b0bc1718f7d005e7967f5ba23ff69f271770"
+    },
+    {
+      "path": "net/base/proxy_delegate.cc",
+      "before_sha256": "d27cd638971511e9d410d02707bbb42b95d094f89c9664962d52a8dfd3c79e9f",
+      "after_sha256": "0dcbe279ad6967898f9106a844b6e3720703b16ebb8c24dca385aff4fd8d0707"
+    },
+    {
+      "path": "net/base/proxy_delegate.h",
+      "before_sha256": "103b55ce63a3180a94d51e74a982de0317f718ce6e56d021f4da08059a479332",
+      "after_sha256": "e0d6cef5d0cdcd939d1bc8d7a7d2f591512f4463567bf14f3d2f78e5a8fd0a23"
+    },
+    {
+      "path": "net/features.gni",
+      "before_sha256": "1f20e47d15b4f9f21b56a4c0f080f2d157d0e2c833804b500f748d20a978a251",
+      "after_sha256": "a7af58fbc723ceb8240488b3ccfd988e9b65784b7b710d1f29059f05875438fb"
+    },
+    {
+      "path": "net/socket/connect_job_params_factory.cc",
+      "before_sha256": "5ffcaef75c3fa2f0bd365c9f0b98490c75a1d421803666d6bf96a91306874257",
+      "after_sha256": "87554a517a5f1b91cd912bf5f37f6529d7cdd115bf75176a1205f6cd7846f014"
+    },
+    {
+      "path": "net/socket/socks5_client_socket.cc",
+      "before_sha256": "1c9cce1820cedd40675aae9097bcbd832f7bd18984c7e5abc6ba5a4b07a00f14",
+      "after_sha256": "6375496c9d9561a77ee0628a6196915d61fb2b0fb77a3f1e352db3cb48719d6f"
+    },
+    {
+      "path": "net/socket/socks5_client_socket.h",
+      "before_sha256": "8499da6562771d8de8cd782f30324dec2d43cee2aa1b486c5ec568f3e6dacc33",
+      "after_sha256": "05fcaa86578284d296fb912d6af3411b265927b134ecf8d3edee761a0a109137"
+    },
+    {
+      "path": "net/socket/socks_connect_job.cc",
+      "before_sha256": "be144bedf6860e458ba00686f95e6b773555c242a8f05ad09f84abb2d13d6001",
+      "after_sha256": "d670fc00bfcbeeaa92f4c34e50d795a53343bb26028c1492120978435403b060"
+    },
+    {
+      "path": "net/socket/socks_connect_job.h",
+      "before_sha256": "60278f89692265891e0c3d4b7a37be9d285d9dc8b8a7ce7703b0d1aadab1bb71",
+      "after_sha256": "1bcb6dd53529349c622b59300c7ce0a5da3bae568767886c0511741931005676"
+    },
+    {
+      "path": "net/socket/ssl_client_socket_impl.cc",
+      "before_sha256": "eae649b3aa6e80161e6d54a8f83d09ab495a9763757a1790a134b4124d4607f4",
+      "after_sha256": "1519a42577c13175df4d72d143bdb089e4ce3b67d5ad4a631297b0eb48621ac7"
+    },
+    {
+      "path": "net/ssl/ssl_config_service.h",
+      "before_sha256": "42177b37846dda95e0e60ff842e9c16e473078fc4c04e3f6f5c2746b5c07cf3c",
+      "after_sha256": "331feb7aaa656eac68e539a545587250e6dd0c382c9836f22b03224aad945c3a"
+    },
+    {
+      "path": "net/websockets/websocket_stream.cc",
+      "before_sha256": "15f5780c3f58d26f2c723d5890508722db52c0cab850be0c34e43961e512a50c",
+      "after_sha256": "030e3e6e2e04af5f340200cbb43a7311eca77f9df575ede407d1a35c9b87d8ce"
+    },
+    {
+      "path": "third_party/boringssl/src/include/openssl/ssl.h",
+      "before_sha256": "a2370cec6b8f0bc043f02b339ec30eee732e49888da7056f5974f23608fb355c",
+      "after_sha256": "9d446cae1e5e4b8a08d74fbd664ec0d7eac8f9deb3c7a3455a69e432e0ed5f4c"
+    },
+    {
+      "path": "third_party/boringssl/src/ssl/extensions.cc",
+      "before_sha256": "dbc49cfa61a4d4365107785e4e5b1a250da15185bc53366b7c2a891432b06a93",
+      "after_sha256": "d75ffe94924681accaf3d928875f4855ce9b7ffcf5876e747cb8d5dd46831803"
+    },
+    {
+      "path": "third_party/boringssl/src/ssl/handshake_client.cc",
+      "before_sha256": "870fd8ca9bae8417f9126afafba86b114cd15fe27b36e20c90a0d085e8e86abf",
+      "after_sha256": "e97b88883ab04a995e33cce7144be979591a995e4acc203068e233aa1ff02e85"
+    },
+    {
+      "path": "third_party/boringssl/src/ssl/internal.h",
+      "before_sha256": "33a5337dc42bb384d6980efd37614082ae7943889b5e8336888ef18eeacf27d9",
+      "after_sha256": "c54f530a9c810e9e7735ddfce9bc9236466b3299bef6b11f3522b16281717f1b"
+    },
+    {
+      "path": "third_party/boringssl/src/ssl/ssl_lib.cc",
+      "before_sha256": "9fe21c31dc3d694535d6dde9ab606413f85bed6acb95f09f409b903bf679fda2",
+      "after_sha256": "0cd617affac9605d70d3050c423fe9a0a8a3777276c0e55167ae18aa271ac465"
+    }
+  ]
+}

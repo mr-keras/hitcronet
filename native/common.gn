@@ -1,0 +1,13 @@
+is_debug = false
+is_component_build = false
+is_cronet_build = true
+use_platform_icu_alternatives = false
+icu_use_data_file = false
+symbol_level = 0
+use_remoteexec = false
+use_siso = false
+use_clang_modules = false
+fatal_linker_warnings = false
+treat_warnings_as_errors = false
+use_custom_libcxx = true
+use_custom_libcxx_for_host = true

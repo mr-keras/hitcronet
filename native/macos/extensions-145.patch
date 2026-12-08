@@ -1,0 +1,2397 @@
+diff --git a/components/cronet/BUILD.gn b/components/cronet/BUILD.gn
+--- a/components/cronet/BUILD.gn
++++ b/components/cronet/BUILD.gn
+@@ -45,12 +45,18 @@
+     "cronet_prefs_manager.h",
+     "cronet_proxy_delegate.cc",
+     "cronet_proxy_delegate.h",
++    "cronet_ssl_config_service.cc",
++    "cronet_ssl_config_service.h",
+     "cronet_upload_data_stream.cc",
+     "cronet_upload_data_stream.h",
+     "cronet_url_request.cc",
+     "cronet_url_request.h",
+     "host_cache_persistence_manager.cc",
+     "host_cache_persistence_manager.h",
++    "tls_cipher_suite_mapper.cc",
++    "tls_cipher_suite_mapper.h",
++    "tls_curve_mapper.cc",
++    "tls_curve_mapper.h",
+     "url_request_context_config.cc",
+     "url_request_context_config.h",
+   ]
+diff --git a/components/cronet/cronet_context.cc b/components/cronet/cronet_context.cc
+--- a/components/cronet/cronet_context.cc
++++ b/components/cronet/cronet_context.cc
+@@ -25,6 +25,7 @@
+ #include "base/message_loop/message_pump_type.h"
+ #include "base/metrics/statistics_recorder.h"
+ #include "base/no_destructor.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/synchronization/waitable_event.h"
+ #include "base/task/sequenced_task_runner.h"
+@@ -35,7 +36,10 @@
+ #include "build/build_config.h"
+ #include "components/cronet/cronet_global_state.h"
+ #include "components/cronet/cronet_prefs_manager.h"
++#include "components/cronet/cronet_ssl_config_service.h"
+ #include "components/cronet/host_cache_persistence_manager.h"
++#include "components/cronet/tls_cipher_suite_mapper.h"
++#include "components/cronet/tls_curve_mapper.h"
+ #include "components/cronet/url_request_context_config.h"
+ #include "net/base/completion_once_callback.h"
+ #include "net/base/ip_address.h"
+@@ -473,6 +477,38 @@
+   context_builder->set_enable_brotli(context_config_->enable_brotli);
+   context_builder->set_enable_zstd(base::FeatureList::IsEnabled(kEnableZstd));
+   context_builder->set_enable_shared_dictionary(context_config_->enable_brotli);
++
++  // Configure custom TLS cipher suites and curves/groups if specified.
++  std::vector<uint16_t> cipher_suite_ids =
++      TLSCipherSuiteMapper::NamesToIds(context_config_->custom_cipher_suites);
++  std::vector<net::SSLNamedGroupInfo> named_groups =
++      TLSCurveMapper::NamesToGroupInfos(context_config_->custom_tls_curves);
++
++  bool permute_extensions = true;
++  std::optional<bool> alps_use_new_codepoint;
++  for (const auto& extension : context_config_->custom_tls_extensions) {
++    std::string normalized = base::ToLowerASCII(extension);
++    base::TrimWhitespaceASCII(normalized, base::TRIM_ALL, &normalized);
++    if (normalized == "no_permute_extensions") {
++      permute_extensions = false;
++    } else if (normalized == "permute_extensions") {
++      permute_extensions = true;
++    } else if (normalized == "application_settings_old") {
++      alps_use_new_codepoint = false;
++
++    } else if (normalized == "application_settings") {
++      alps_use_new_codepoint = true;
++
++    }
++  }
++
++  if (!cipher_suite_ids.empty() || !named_groups.empty() ||
++      !context_config_->custom_tls_extensions.empty()) {
++    context_builder->set_ssl_config_service(
++        std::make_unique<CronetSSLConfigService>(
++            std::move(cipher_suite_ids), std::move(named_groups),
++            permute_extensions, alps_use_new_codepoint));
++  }
+ }
+ 
+ void CronetContext::NetworkTasks::SetSharedURLRequestContextConfig(
+diff --git a/components/cronet/cronet_proxy_delegate.cc b/components/cronet/cronet_proxy_delegate.cc
+--- a/components/cronet/cronet_proxy_delegate.cc
++++ b/components/cronet/cronet_proxy_delegate.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "components/cronet/cronet_proxy_delegate.h"
+ 
++#include "base/base64.h"
+ #include "base/logging.h"
+ #include "base/notreached.h"
+ #include "base/trace_event/trace_event.h"
+@@ -13,6 +14,7 @@
+ #include "net/base/network_anonymization_key.h"
+ #include "net/base/proxy_chain.h"
+ #include "net/base/proxy_delegate.h"
++#include "net/http/http_request_headers.h"
+ #include "net/proxy_resolution/proxy_info.h"
+ #include "url/gurl.h"
+ 
+@@ -58,6 +60,9 @@
+           case cronet::proto::ProxyScheme::HTTPS:
+             scheme = net::ProxyServer::Scheme::SCHEME_HTTPS;
+             break;
++          case cronet::proto::ProxyScheme::SOCKS5:
++            scheme = net::ProxyServer::Scheme::SCHEME_SOCKS5;
++            break;
+           default:
+             NOTREACHED();
+         }
+@@ -103,14 +108,32 @@
+                     "proxy_chain", proxy_chain.ToDebugString(), "proxy_index",
+                     proxy_index);
+   CHECK(proxy_chain.opaque_data().has_value());
+-  // org.chromium.net.Proxy.Callback#onBeforeTunnelRequest always continues
+-  // asynchronously. So, from //net's perspective, this always ends up in
+-  // `net::ERR_IO_PENDING`.
+-  network_tasks_->OnBeforeTunnelRequest(*proxy_chain.opaque_data(),
+-                                        std::move(callback));
+-  const auto result = net::ERR_IO_PENDING;
+-  TRACE_EVENT_END("cronet", "result", result);
+-  return base::unexpected(result);
++
++  net::HttpRequestHeaders headers;
++
++  // Only add Proxy-Authorization for HTTP/HTTPS proxies
++  // SOCKS5 proxies don't use HTTP CONNECT tunneling and don't support
++  // username/password authentication in Chromium's implementation
++  int chain_id = *proxy_chain.opaque_data();
++  if (chain_id >= 0 && chain_id < proxy_options_.proxies_size()) {
++    const auto& proxy = proxy_options_.proxies(chain_id);
++
++    // Check if this is an HTTP or HTTPS proxy (not SOCKS5)
++    bool is_http_proxy = (proxy.scheme() == cronet::proto::ProxyScheme::HTTP ||
++                          proxy.scheme() == cronet::proto::ProxyScheme::HTTPS);
++
++    if (is_http_proxy && proxy.has_username() && proxy.has_password() &&
++        !proxy.username().empty()) {
++      // Build Basic auth credentials: base64(username:password)
++      std::string credentials = proxy.username() + ":" + proxy.password();
++      std::string encoded = base::Base64Encode(credentials);
++      std::string auth_value = "Basic " + encoded;
++      headers.SetHeader(net::HttpRequestHeaders::kProxyAuthorization, auth_value);
++    }
++  }
++
++  TRACE_EVENT_END("cronet", "result", "sync_success");
++  return headers;
+ }
+ 
+ net::Error CronetProxyDelegate::OnTunnelHeadersReceived(
+@@ -122,14 +145,10 @@
+                     "proxy_chain", proxy_chain.ToDebugString(), "proxy_index",
+                     proxy_index);
+   CHECK(proxy_chain.opaque_data().has_value());
+-  // org.chromium.net.Proxy.Callback#onTunnelHeadersReceived always continues
+-  // asynchronously. So, from //net's perspective, this always ends up in
+-  // `net::ERR_IO_PENDING`.
+-  network_tasks_->OnTunnelHeadersReceived(
+-      *proxy_chain.opaque_data(), response_headers, std::move(callback));
+-  const auto result = net::ERR_IO_PENDING;
+-  TRACE_EVENT_END("cronet", "result", result);
+-  return result;
++  // Return OK synchronously - accept all tunnel response headers.
++  // Returning synchronously avoids timing issues with the async callback path.
++  TRACE_EVENT_END("cronet", "result", net::OK);
++  return net::OK;
+ }
+ 
+ void CronetProxyDelegate::SetProxyResolutionService(
+@@ -147,4 +166,45 @@
+   return false;
+ }
+ 
++bool CronetProxyDelegate::GetHttpProxyAuthCredentials(
++    const std::string& host, int port, std::string* username,
++    std::string* password) const {
++  for (const auto& proxy : proxy_options_.proxies()) {
++    if ((proxy.scheme() == cronet::proto::HTTP ||
++         proxy.scheme() == cronet::proto::HTTPS) &&
++        proxy.host() == host && proxy.port() == port &&
++        proxy.has_username() && proxy.has_password()) {
++      *username = proxy.username();
++      *password = proxy.password();
++      return true;
++    }
++  }
++  return false;
++}
++
++bool CronetProxyDelegate::GetSocksAuthCredentials(
++    const net::ProxyChain& proxy_chain,
++    std::string* username,
++    std::string* password) {
++  if (!proxy_chain.opaque_data().has_value())
++    return false;
++
++  int chain_id = *proxy_chain.opaque_data();
++  if (chain_id < 0 || chain_id >= proxy_options_.proxies_size())
++    return false;
++
++  const auto& proxy = proxy_options_.proxies(chain_id);
++  if (proxy.scheme() != cronet::proto::ProxyScheme::SOCKS5)
++    return false;
++
++  if (!proxy.has_username() || !proxy.has_password() ||
++      proxy.username().empty()) {
++    return false;
++  }
++
++  *username = proxy.username();
++  *password = proxy.password();
++  return true;
++}
++
+ }  // namespace cronet
+diff --git a/components/cronet/cronet_proxy_delegate.h b/components/cronet/cronet_proxy_delegate.h
+--- a/components/cronet/cronet_proxy_delegate.h
++++ b/components/cronet/cronet_proxy_delegate.h
+@@ -67,6 +67,17 @@
+       const std::vector<std::string>& dns_aliases,
+       const net::NetworkAnonymizationKey& network_anonymization_key) override;
+ 
++  // Get proxy authentication header for HTTP proxy (non-tunnel requests)
++  // Returns empty string if no authentication is needed
++  bool GetHttpProxyAuthCredentials(const std::string& host, int port,
++                                   std::string* username,
++                                   std::string* password) const;
++
++  // Returns SOCKS5 authentication credentials for the given proxy chain.
++  bool GetSocksAuthCredentials(const net::ProxyChain& proxy_chain,
++                               std::string* username,
++                               std::string* password) override;
++
+  private:
+   const cronet::proto::ProxyOptions proxy_options_;
+   const raw_ptr<CronetContext::NetworkTasks> network_tasks_;
+diff --git a/components/cronet/cronet_ssl_config_service.cc b/components/cronet/cronet_ssl_config_service.cc
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/cronet_ssl_config_service.cc
+@@ -0,0 +1,119 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "components/cronet/cronet_ssl_config_service.h"
++
++#include <algorithm>
++#include <utility>
++#include "base/logging.h"
++#include "net/ssl/ssl_config.h"
++
++namespace cronet {
++
++namespace {
++
++// List of all commonly supported cipher suites in Chromium/BoringSSL
++// This is used to compute which cipher suites to disable when custom ones are specified
++const uint16_t kAllKnownCipherSuites[] = {
++    // TLS 1.3 cipher suites
++    0x1301,  // TLS_AES_128_GCM_SHA256
++    0x1302,  // TLS_AES_256_GCM_SHA384
++    0x1303,  // TLS_CHACHA20_POLY1305_SHA256
++
++    // TLS 1.2 ECDHE-ECDSA cipher suites
++    0xc02b,  // TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
++    0xc02c,  // TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
++    0xcca9,  // TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
++    0xc009,  // TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA
++    0xc00a,  // TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA
++    0xc023,  // TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
++    0xc024,  // TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384
++
++    // TLS 1.2 ECDHE-RSA cipher suites
++    0xc02f,  // TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
++    0xc030,  // TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
++    0xcca8,  // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
++    0xc013,  // TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
++    0xc014,  // TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA
++    0xc027,  // TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
++    0xc028,  // TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
++
++    // TLS 1.2 RSA cipher suites
++    0x009c,  // TLS_RSA_WITH_AES_128_GCM_SHA256
++    0x009d,  // TLS_RSA_WITH_AES_256_GCM_SHA384
++    0x002f,  // TLS_RSA_WITH_AES_128_CBC_SHA
++    0x0035,  // TLS_RSA_WITH_AES_256_CBC_SHA
++    0x003c,  // TLS_RSA_WITH_AES_128_CBC_SHA256
++    0x003d,  // TLS_RSA_WITH_AES_256_CBC_SHA256
++
++    // Legacy cipher suites
++    0x000a,  // TLS_RSA_WITH_3DES_EDE_CBC_SHA
++    0xc012,  // TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA
++    0xc008,  // TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA
++};
++
++// Converts custom cipher suite IDs to disabled cipher suites.
++// The approach is to disable all cipher suites that are NOT in the custom list.
++std::vector<uint16_t> ComputeDisabledCipherSuites(
++    const std::vector<uint16_t>& custom_cipher_suite_ids) {
++  if (custom_cipher_suite_ids.empty()) {
++    // No custom cipher suites specified, use defaults
++    return {};
++  }
++
++  // Compute disabled cipher suites (all known suites except the custom ones)
++  std::vector<uint16_t> disabled_cipher_suites;
++  for (uint16_t suite_id : kAllKnownCipherSuites) {
++    // Check if this suite is in the custom list
++    bool is_custom = std::find(custom_cipher_suite_ids.begin(),
++                               custom_cipher_suite_ids.end(),
++                               suite_id) != custom_cipher_suite_ids.end();
++    if (!is_custom) {
++      disabled_cipher_suites.push_back(suite_id);
++    }
++  }
++
++  LOG(INFO) << "Custom cipher suites enabled: " << custom_cipher_suite_ids.size()
++            << ", disabled: " << disabled_cipher_suites.size();
++
++  return disabled_cipher_suites;
++}
++
++}  // namespace
++
++CronetSSLConfigService::CronetSSLConfigService(
++    std::vector<uint16_t> custom_cipher_suite_ids,
++    std::vector<net::SSLNamedGroupInfo> custom_named_groups,
++    bool permute_extensions,
++    std::optional<bool> alps_use_new_codepoint) {
++  if (!custom_cipher_suite_ids.empty()) {
++    // Use custom cipher suite order (exact order as specified)
++    config_.custom_cipher_suite_order = custom_cipher_suite_ids;
++    config_.use_custom_cipher_order = true;
++  } else {
++    // Fallback to disabled cipher suites approach
++    config_.disabled_cipher_suites =
++        ComputeDisabledCipherSuites(custom_cipher_suite_ids);
++  }
++
++  if (!custom_named_groups.empty()) {
++    config_.supported_named_groups = std::move(custom_named_groups);
++  }
++
++  config_.permute_extensions = permute_extensions;
++  config_.alps_use_new_codepoint = alps_use_new_codepoint;
++}
++
++CronetSSLConfigService::~CronetSSLConfigService() = default;
++
++net::SSLContextConfig CronetSSLConfigService::GetSSLContextConfig() {
++  return config_;
++}
++
++bool CronetSSLConfigService::CanShareConnectionWithClientCerts(
++    std::string_view hostname) const {
++  return false;
++}
++
++}  // namespace cronet
+diff --git a/components/cronet/cronet_ssl_config_service.h b/components/cronet/cronet_ssl_config_service.h
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/cronet_ssl_config_service.h
+@@ -0,0 +1,41 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef COMPONENTS_CRONET_CRONET_SSL_CONFIG_SERVICE_H_
++#define COMPONENTS_CRONET_CRONET_SSL_CONFIG_SERVICE_H_
++
++#include <optional>
++#include <vector>
++#include "net/ssl/ssl_config_service.h"
++
++namespace cronet {
++
++// SSLConfigService implementation for Cronet that supports custom cipher suites.
++class CronetSSLConfigService : public net::SSLConfigService {
++ public:
++  // Creates a new CronetSSLConfigService with optional custom cipher suites and
++  // named groups.
++  CronetSSLConfigService(
++      std::vector<uint16_t> custom_cipher_suite_ids,
++      std::vector<net::SSLNamedGroupInfo> custom_named_groups = {},
++      bool permute_extensions = true,
++      std::optional<bool> alps_use_new_codepoint = std::nullopt);
++
++  CronetSSLConfigService(const CronetSSLConfigService&) = delete;
++  CronetSSLConfigService& operator=(const CronetSSLConfigService&) = delete;
++
++  ~CronetSSLConfigService() override;
++
++  // net::SSLConfigService implementation:
++  net::SSLContextConfig GetSSLContextConfig() override;
++  bool CanShareConnectionWithClientCerts(
++      std::string_view hostname) const override;
++
++ private:
++  net::SSLContextConfig config_;
++};
++
++}  // namespace cronet
++
++#endif  // COMPONENTS_CRONET_CRONET_SSL_CONFIG_SERVICE_H_
+diff --git a/components/cronet/native/cronet.idl b/components/cronet/native/cronet.idl
+--- a/components/cronet/native/cronet.idl
++++ b/components/cronet/native/cronet.idl
+@@ -610,6 +610,23 @@
+    * JSON formatted experimental options to be used in Cronet Engine.
+    */
+   string experimental_options;
++
++  /**
++   * Proxy rules for the engine. Format examples:
++   * - "PROXY host:port" - HTTP proxy
++   * - "HTTPS host:port" - HTTPS proxy
++   * - "DIRECT" - Direct connection (no proxy)
++   * - "PROXY proxy1:8080; DIRECT" - Proxy with fallback to direct
++   * Multiple proxies can be specified separated by semicolons.
++   */
++  string proxy_rules;
++
++  /**
++   * If set to true, SSL certificate verification will be skipped.
++   * WARNING: This is insecure and should only be used for testing purposes.
++   * Do not use in production environments.
++   */
++  bool skip_cert_verify = false;
+ };
+ 
+ /**
+diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engine.cc
+--- a/components/cronet/native/engine.cc
++++ b/components/cronet/native/engine.cc
+@@ -15,23 +15,68 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/no_destructor.h"
+ #include "base/notimplemented.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
+ #include "build/build_config.h"
+ #include "components/cronet/cronet_context.h"
+ #include "components/cronet/cronet_global_state.h"
+ #include "components/cronet/native/generated/cronet.idl_impl_struct.h"
+ #include "components/cronet/native/include/cronet_c.h"
+ #include "components/cronet/native/runnables.h"
++#include "components/cronet/proto/request_context_config.pb.h"
+ #include "components/cronet/url_request_context_config.h"
+ #include "components/cronet/version.h"
+ #include "components/grpc_support/include/bidirectional_stream_c.h"
+ #include "net/base/completion_once_callback.h"
+ #include "net/base/hash_value.h"
+ #include "net/base/proxy_delegate.h"
++#include "net/base/net_errors.h"
++#include "base/strings/escape.h"
++#include "url/gurl.h"
++#include "net/cert/cert_verifier.h"
++#include "net/cert/cert_verify_result.h"
++#include "net/cert/x509_certificate.h"
+ #include "net/url_request/url_request_context.h"
+ #include "net/url_request/url_request_context_builder.h"
+ #include "net/url_request/url_request_context_getter.h"
+ 
+ namespace {
++
++// A CertVerifier that accepts all certificates without verification.
++// WARNING: This is insecure and should only be used for testing purposes.
++class InsecureCertVerifier : public net::CertVerifier {
++ public:
++  InsecureCertVerifier() = default;
++  ~InsecureCertVerifier() override = default;
++
++  int Verify(const RequestParams& params,
++             net::CertVerifyResult* verify_result,
++             net::CompletionOnceCallback callback,
++             std::unique_ptr<Request>* out_req,
++             const net::NetLogWithSource& net_log) override {
++    verify_result->Reset();
++    verify_result->verified_cert = params.certificate();
++    verify_result->cert_status = 0;  // No errors
++    verify_result->is_issued_by_known_root = false;
++    return net::OK;
++  }
++
++  void Verify2QwacBinding(
++      const std::string& binding,
++      const std::string& hostname,
++      const scoped_refptr<net::X509Certificate>& tls_cert,
++      base::OnceCallback<void(const scoped_refptr<net::X509Certificate>&)>
++          callback,
++      const net::NetLogWithSource& net_log) override {
++    // Return the original certificate since we don't verify 2QWAC binding
++    std::move(callback).Run(tls_cert);
++  }
++
++  void SetConfig(const Config& config) override {}
++  void AddObserver(Observer* observer) override {}
++  void RemoveObserver(Observer* observer) override {}
++};
+ 
+ class SharedEngineState {
+  public:
+@@ -143,11 +188,13 @@
+   void OnBeforeTunnelRequest(
+       int chain_id,
+       net::ProxyDelegate::OnBeforeTunnelRequestCallback callback) override {
++    // CronetProxyDelegate returns synchronously, this should not be called
+     NOTREACHED();
+   }
+   void OnTunnelHeadersReceived(int chain_id,
+                                const net::HttpResponseHeaders& response_headers,
+                                net::CompletionOnceCallback callback) override {
++    // CronetProxyDelegate returns synchronously, this should not be called
+     NOTREACHED();
+   }
+ 
+@@ -286,8 +333,50 @@
+         params->network_thread_priority;
+   }
+ 
+-  // MockCertVerifier to use for testing purposes.
+-  context_config_builder.mock_cert_verifier = std::move(mock_cert_verifier_);
++  // One explicit proxy for this engine; parse URL credentials and IPv6 safely.
++  if (!params->proxy_rules.empty()) {
++    cronet::proto::ProxyOptions proxy_options;
++    auto* proxy = proxy_options.add_proxies();
++    if (params->proxy_rules == "DIRECT") {
++      proxy->set_scheme(cronet::proto::DIRECT);
++    } else {
++      GURL url(params->proxy_rules);
++      if (!url.is_valid() || url.host().empty())
++        return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT_INVALID_HOSTNAME);
++      if (url.SchemeIs("http"))
++        proxy->set_scheme(cronet::proto::HTTP);
++      else if (url.SchemeIs("https"))
++        proxy->set_scheme(cronet::proto::HTTPS);
++      else if (url.SchemeIs("socks5"))
++        proxy->set_scheme(cronet::proto::SOCKS5);
++      else
++        return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT_INVALID_HOSTNAME);
++      proxy->set_host(url.HostNoBrackets());
++      proxy->set_port(url.has_port() ? url.IntPort() :
++                     url.SchemeIs("socks5") ? 1080 :
++                     url.SchemeIs("https") ? 443 : 80);
++      if (url.has_username()) {
++        proxy->set_username(base::UnescapeURLComponent(
++            url.username(), base::UnescapeRule::NORMAL |
++                                base::UnescapeRule::URL_SPECIAL_CHARS_EXCEPT_PATH_SEPARATORS |
++                                base::UnescapeRule::PATH_SEPARATORS));
++        proxy->set_password(base::UnescapeURLComponent(
++            url.password(), base::UnescapeRule::NORMAL |
++                                base::UnescapeRule::URL_SPECIAL_CHARS_EXCEPT_PATH_SEPARATORS |
++                                base::UnescapeRule::PATH_SEPARATORS));
++      }
++    }
++    context_config_builder.proxy_options = std::move(proxy_options);
++  }
++
++  // CertVerifier to use for testing purposes or to skip cert verification.
++  if (params->skip_cert_verify) {
++    // Create an InsecureCertVerifier that accepts all certificates
++    context_config_builder.mock_cert_verifier =
++        std::make_unique<InsecureCertVerifier>();
++  } else {
++    context_config_builder.mock_cert_verifier = std::move(mock_cert_verifier_);
++  }
+   std::unique_ptr<URLRequestContextConfig> config =
+       context_config_builder.Build();
+ 
+diff --git a/components/cronet/native/generated/cronet.idl_c.h b/components/cronet/native/generated/cronet.idl_c.h
+--- a/components/cronet/native/generated/cronet.idl_c.h
++++ b/components/cronet/native/generated/cronet.idl_c.h
+@@ -837,6 +837,12 @@
+ void Cronet_EngineParams_experimental_options_set(
+     Cronet_EngineParamsPtr self,
+     const Cronet_String experimental_options);
++CRONET_EXPORT
++void Cronet_EngineParams_proxy_rules_set(Cronet_EngineParamsPtr self,
++                                         const Cronet_String proxy_rules);
++CRONET_EXPORT
++void Cronet_EngineParams_skip_cert_verify_set(Cronet_EngineParamsPtr self,
++                                               const bool skip_cert_verify);
+ // Cronet_EngineParams getters.
+ CRONET_EXPORT
+ bool Cronet_EngineParams_enable_check_result_get(
+@@ -887,6 +893,12 @@
+     const Cronet_EngineParamsPtr self);
+ CRONET_EXPORT
+ Cronet_String Cronet_EngineParams_experimental_options_get(
++    const Cronet_EngineParamsPtr self);
++CRONET_EXPORT
++Cronet_String Cronet_EngineParams_proxy_rules_get(
++    const Cronet_EngineParamsPtr self);
++CRONET_EXPORT
++bool Cronet_EngineParams_skip_cert_verify_get(
+     const Cronet_EngineParamsPtr self);
+ 
+ ///////////////////////
+diff --git a/components/cronet/native/generated/cronet.idl_impl_struct.cc b/components/cronet/native/generated/cronet.idl_impl_struct.cc
+--- a/components/cronet/native/generated/cronet.idl_impl_struct.cc
++++ b/components/cronet/native/generated/cronet.idl_impl_struct.cc
+@@ -329,6 +329,18 @@
+   self->experimental_options = experimental_options;
+ }
+ 
++void Cronet_EngineParams_proxy_rules_set(Cronet_EngineParamsPtr self,
++                                         const Cronet_String proxy_rules) {
++  DCHECK(self);
++  self->proxy_rules = proxy_rules;
++}
++
++void Cronet_EngineParams_skip_cert_verify_set(Cronet_EngineParamsPtr self,
++                                               const bool skip_cert_verify) {
++  DCHECK(self);
++  self->skip_cert_verify = skip_cert_verify;
++}
++
+ // Struct Cronet_EngineParams getters.
+ bool Cronet_EngineParams_enable_check_result_get(
+     const Cronet_EngineParamsPtr self) {
+@@ -429,6 +441,18 @@
+     const Cronet_EngineParamsPtr self) {
+   DCHECK(self);
+   return self->experimental_options.c_str();
++}
++
++Cronet_String Cronet_EngineParams_proxy_rules_get(
++    const Cronet_EngineParamsPtr self) {
++  DCHECK(self);
++  return self->proxy_rules.c_str();
++}
++
++bool Cronet_EngineParams_skip_cert_verify_get(
++    const Cronet_EngineParamsPtr self) {
++  DCHECK(self);
++  return self->skip_cert_verify;
+ }
+ 
+ // Struct Cronet_HttpHeader.
+diff --git a/components/cronet/native/generated/cronet.idl_impl_struct.h b/components/cronet/native/generated/cronet.idl_impl_struct.h
+--- a/components/cronet/native/generated/cronet.idl_impl_struct.h
++++ b/components/cronet/native/generated/cronet.idl_impl_struct.h
+@@ -95,6 +95,8 @@
+   bool enable_public_key_pinning_bypass_for_local_trust_anchors = true;
+   double network_thread_priority = std::numeric_limits<double>::quiet_NaN();
+   std::string experimental_options;
++  std::string proxy_rules;
++  bool skip_cert_verify = false;
+ };
+ 
+ // Struct Cronet_HttpHeader.
+diff --git a/components/cronet/native/url_request.cc b/components/cronet/native/url_request.cc
+--- a/components/cronet/native/url_request.cc
++++ b/components/cronet/native/url_request.cc
+@@ -408,8 +408,6 @@
+   for (const auto& request_header : params->request_headers) {
+     if (request_header.name.empty())
+       return engine_->CheckResult(Cronet_RESULT_NULL_POINTER_HEADER_NAME);
+-    if (request_header.value.empty())
+-      return engine_->CheckResult(Cronet_RESULT_NULL_POINTER_HEADER_VALUE);
+     if (!request_->AddRequestHeader(request_header.name,
+                                     request_header.value)) {
+       return engine_->CheckResult(
+diff --git a/components/cronet/proto/request_context_config.proto b/components/cronet/proto/request_context_config.proto
+--- a/components/cronet/proto/request_context_config.proto
++++ b/components/cronet/proto/request_context_config.proto
+@@ -34,6 +34,9 @@
+   optional ProxyScheme scheme = 1;
+   optional string host = 2;
+   optional int32 port = 3;
++  // Optional authentication credentials
++  optional string username = 4;
++  optional string password = 5;
+ }
+ 
+ // Maps to org.chromium.net.Proxy.Scheme.
+@@ -43,4 +46,5 @@
+   DIRECT = 0;
+   HTTP = 1;
+   HTTPS = 2;
++  SOCKS5 = 3;
+ }
+diff --git a/components/cronet/tls_cipher_suite_mapper.cc b/components/cronet/tls_cipher_suite_mapper.cc
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/tls_cipher_suite_mapper.cc
+@@ -0,0 +1,98 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "components/cronet/tls_cipher_suite_mapper.h"
++
++#include <map>
++#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/strings/string_util.h"
++
++namespace cronet {
++
++namespace {
++
++// Mapping of IANA TLS cipher suite names to their numeric IDs
++// Based on https://www.iana.org/assignments/tls-parameters/tls-parameters.xml
++const std::map<std::string, uint16_t>& GetCipherSuiteMap() {
++  static const base::NoDestructor<std::map<std::string, uint16_t>> kCipherSuiteMap({
++      // TLS 1.3 cipher suites
++      {"TLS_AES_128_GCM_SHA256", 0x1301},
++      {"TLS_AES_256_GCM_SHA384", 0x1302},
++      {"TLS_CHACHA20_POLY1305_SHA256", 0x1303},
++      {"TLS_AES_128_CCM_SHA256", 0x1304},
++      {"TLS_AES_128_CCM_8_SHA256", 0x1305},
++
++      // TLS 1.2 ECDHE-ECDSA cipher suites
++      {"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", 0xc02b},
++      {"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", 0xc02c},
++      {"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", 0xcca9},
++      {"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", 0xc009},
++      {"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA", 0xc00a},
++      {"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256", 0xc023},
++      {"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384", 0xc024},
++
++      // TLS 1.2 ECDHE-RSA cipher suites
++      {"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", 0xc02f},
++      {"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", 0xc030},
++      {"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", 0xcca8},
++      {"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", 0xc013},
++      {"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA", 0xc014},
++      {"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256", 0xc027},
++      {"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384", 0xc028},
++
++      // TLS 1.2 RSA cipher suites
++      {"TLS_RSA_WITH_AES_128_GCM_SHA256", 0x009c},
++      {"TLS_RSA_WITH_AES_256_GCM_SHA384", 0x009d},
++      {"TLS_RSA_WITH_AES_128_CBC_SHA", 0x002f},
++      {"TLS_RSA_WITH_AES_256_CBC_SHA", 0x0035},
++      {"TLS_RSA_WITH_AES_128_CBC_SHA256", 0x003c},
++      {"TLS_RSA_WITH_AES_256_CBC_SHA256", 0x003d},
++
++      // Legacy cipher suites (for compatibility)
++      {"TLS_RSA_WITH_3DES_EDE_CBC_SHA", 0x000a},
++      {"TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", 0xc012},
++      {"TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA", 0xc008},
++  });
++  return *kCipherSuiteMap;
++}
++
++}  // namespace
++
++uint16_t TLSCipherSuiteMapper::NameToId(const std::string& name) {
++  // Normalize the name (trim whitespace, convert to uppercase)
++  std::string normalized_name = base::ToUpperASCII(name);
++  base::TrimWhitespaceASCII(normalized_name, base::TRIM_ALL, &normalized_name);
++
++  // Skip GREASE values - they are handled automatically by BoringSSL
++  if (normalized_name == "TLS_GREASE" || normalized_name.find("GREASE") != std::string::npos) {
++    return 0;
++  }
++
++  const auto& map = GetCipherSuiteMap();
++  auto it = map.find(normalized_name);
++  if (it != map.end()) {
++    return it->second;
++  }
++
++  LOG(WARNING) << "Unknown TLS cipher suite name: " << name;
++  return 0;
++}
++
++std::vector<uint16_t> TLSCipherSuiteMapper::NamesToIds(
++    const std::vector<std::string>& names) {
++  std::vector<uint16_t> ids;
++  ids.reserve(names.size());
++
++  for (const auto& name : names) {
++    uint16_t id = NameToId(name);
++    if (id != 0) {
++      ids.push_back(id);
++    }
++  }
++
++  return ids;
++}
++
++}  // namespace cronet
+diff --git a/components/cronet/tls_cipher_suite_mapper.h b/components/cronet/tls_cipher_suite_mapper.h
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/tls_cipher_suite_mapper.h
+@@ -0,0 +1,30 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef COMPONENTS_CRONET_TLS_CIPHER_SUITE_MAPPER_H_
++#define COMPONENTS_CRONET_TLS_CIPHER_SUITE_MAPPER_H_
++
++#include <stdint.h>
++#include <string>
++#include <vector>
++
++namespace cronet {
++
++// Maps TLS cipher suite names to their numeric IDs.
++// Supports standard IANA names like "TLS_RSA_WITH_AES_128_CBC_SHA".
++class TLSCipherSuiteMapper {
++ public:
++  // Converts a cipher suite name to its numeric ID.
++  // Returns 0 if the name is not recognized.
++  static uint16_t NameToId(const std::string& name);
++
++  // Converts a list of cipher suite names to their numeric IDs.
++  // Unrecognized names are skipped.
++  static std::vector<uint16_t> NamesToIds(
++      const std::vector<std::string>& names);
++};
++
++}  // namespace cronet
++
++#endif  // COMPONENTS_CRONET_TLS_CIPHER_SUITE_MAPPER_H_
+diff --git a/components/cronet/tls_curve_mapper.cc b/components/cronet/tls_curve_mapper.cc
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/tls_curve_mapper.cc
+@@ -0,0 +1,86 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "components/cronet/tls_curve_mapper.h"
++
++#include <map>
++
++#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/strings/string_util.h"
++#include "third_party/boringssl/src/include/openssl/ssl.h"
++
++namespace cronet {
++
++namespace {
++
++const std::map<std::string, net::SSLNamedGroupInfo>& GetCurveMap() {
++  static const base::NoDestructor<std::map<std::string, net::SSLNamedGroupInfo>>
++      kCurveMap({
++#ifdef SSL_GROUP_X25519_MLKEM768
++          {"X25519MLKEM768", {.group_id = SSL_GROUP_X25519_MLKEM768,
++                               .send_key_share = true}},
++#else
++          {"X25519MLKEM768", {.group_id = 0x11ec,
++                               .send_key_share = true}},
++#endif
++          {"X25519KYBER768", {.group_id = 0x6399,
++                               .send_key_share = true}},
++          {"X25519KYBER768DRAFT00",
++           {.group_id = 0x6399, .send_key_share = true}},
++          {"X25519", {.group_id = SSL_GROUP_X25519, .send_key_share = true}},
++          {"P-256", {.group_id = SSL_GROUP_SECP256R1, .send_key_share = false}},
++          {"SECP256R1",
++           {.group_id = SSL_GROUP_SECP256R1, .send_key_share = false}},
++          {"P-384", {.group_id = SSL_GROUP_SECP384R1, .send_key_share = false}},
++          {"SECP384R1",
++           {.group_id = SSL_GROUP_SECP384R1, .send_key_share = false}},
++      });
++  return *kCurveMap;
++}
++
++}  // namespace
++
++std::optional<net::SSLNamedGroupInfo> TLSCurveMapper::NameToGroupInfo(
++    const std::string& name) {
++  std::string normalized_name = base::ToUpperASCII(name);
++  base::TrimWhitespaceASCII(normalized_name, base::TRIM_ALL, &normalized_name);
++
++  const auto& map = GetCurveMap();
++  auto it = map.find(normalized_name);
++  if (it != map.end()) {
++    return it->second;
++  }
++
++  LOG(WARNING) << "Unknown TLS curve name: " << name;
++  return std::nullopt;
++}
++
++std::vector<net::SSLNamedGroupInfo> TLSCurveMapper::NamesToGroupInfos(
++    const std::vector<std::string>& names) {
++  std::vector<net::SSLNamedGroupInfo> infos;
++  infos.reserve(names.size());
++
++  for (const auto& name : names) {
++    std::optional<net::SSLNamedGroupInfo> info = NameToGroupInfo(name);
++    if (!info.has_value()) {
++      continue;
++    }
++
++    bool duplicate = false;
++    for (const auto& existing : infos) {
++      if (existing.group_id == info->group_id) {
++        duplicate = true;
++        break;
++      }
++    }
++    if (!duplicate) {
++      infos.push_back(*info);
++    }
++  }
++
++  return infos;
++}
++
++}  // namespace cronet
+diff --git a/components/cronet/tls_curve_mapper.h b/components/cronet/tls_curve_mapper.h
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/tls_curve_mapper.h
+@@ -0,0 +1,32 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef COMPONENTS_CRONET_TLS_CURVE_MAPPER_H_
++#define COMPONENTS_CRONET_TLS_CURVE_MAPPER_H_
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "net/ssl/ssl_config_service.h"
++
++namespace cronet {
++
++// Maps TLS curve/group names to net::SSLNamedGroupInfo.
++class TLSCurveMapper {
++ public:
++  // Converts a curve/group name to SSLNamedGroupInfo.
++  // Returns std::nullopt if the name is not recognized.
++  static std::optional<net::SSLNamedGroupInfo> NameToGroupInfo(
++      const std::string& name);
++
++  // Converts a list of names to SSLNamedGroupInfo entries.
++  // Unrecognized names are skipped.
++  static std::vector<net::SSLNamedGroupInfo> NamesToGroupInfos(
++      const std::vector<std::string>& names);
++};
++
++}  // namespace cronet
++
++#endif  // COMPONENTS_CRONET_TLS_CURVE_MAPPER_H_
+diff --git a/components/cronet/url_request_context_config.cc b/components/cronet/url_request_context_config.cc
+--- a/components/cronet/url_request_context_config.cc
++++ b/components/cronet/url_request_context_config.cc
+@@ -765,9 +765,49 @@
+         continue;
+       }
+       session_params->spdy_go_away_on_ip_change = iter->second.GetBool();
++    } else if (iter->first == "tls_cipher_suites") {
++      if (!iter->second.is_list()) {
++        LOG(ERROR) << "\"" << iter->first << "\" config params \""
++                   << iter->second << "\" is not a list";
++        effective_experimental_options.Remove(iter->first);
++        continue;
++      }
++      const base::Value::List& cipher_suites_list = iter->second.GetList();
++      custom_cipher_suites.clear();
++      for (const auto& cipher_suite : cipher_suites_list) {
++        if (cipher_suite.is_string()) {
++          custom_cipher_suites.push_back(cipher_suite.GetString());
++        }
++      }
++    } else if (iter->first == "tls_curves") {
++      if (!iter->second.is_list()) {
++        LOG(ERROR) << "\"" << iter->first << "\" config params \""
++                   << iter->second << "\" is not a list";
++        effective_experimental_options.Remove(iter->first);
++        continue;
++      }
++      const base::Value::List& curves_list = iter->second.GetList();
++      custom_tls_curves.clear();
++      for (const auto& curve : curves_list) {
++        if (curve.is_string()) {
++          custom_tls_curves.push_back(curve.GetString());
++        }
++      }
++    } else if (iter->first == "tls_extensions") {
++      if (!iter->second.is_list()) {
++        LOG(ERROR) << "\"" << iter->first << "\" config params \""
++                   << iter->second << "\" is not a list";
++        effective_experimental_options.Remove(iter->first);
++        continue;
++      }
++      const base::Value::List& extensions_list = iter->second.GetList();
++      custom_tls_extensions.clear();
++      for (const auto& extension : extensions_list) {
++        if (extension.is_string()) {
++          custom_tls_extensions.push_back(extension.GetString());
++        }
++      }
+     } else {
+-      LOG(WARNING) << "Unrecognized Cronet experimental option \""
+-                   << iter->first << "\" with params \"" << iter->second;
+       effective_experimental_options.Remove(iter->first);
+     }
+   }
+@@ -918,7 +958,7 @@
+       experimental_options, std::move(mock_cert_verifier),
+       enable_network_quality_estimator,
+       bypass_public_key_pinning_for_local_trust_anchors,
+-      network_thread_priority, std::optional<cronet::proto::ProxyOptions>());
++      network_thread_priority, std::move(proxy_options));
+ }
+ 
+ }  // namespace cronet
+diff --git a/components/cronet/url_request_context_config.h b/components/cronet/url_request_context_config.h
+--- a/components/cronet/url_request_context_config.h
++++ b/components/cronet/url_request_context_config.h
+@@ -179,6 +179,20 @@
+   base::TimeDelta heartbeat_interval;
+ 
+   const std::optional<cronet::proto::ProxyOptions> proxy_options;
++
++  // Custom TLS cipher suites to enable (specified by name).
++  // If empty, uses default cipher suites.
++  std::vector<std::string> custom_cipher_suites;
++
++  // Custom TLS curves/groups to enable in order (specified by name).
++  // If empty, uses default supported groups.
++  std::vector<std::string> custom_tls_curves;
++
++  // Custom TLS extension controls (specified by name).
++  // Recognized values include:
++  // - "application_settings_old"
++  // - "application_settings"
++  std::vector<std::string> custom_tls_extensions;
+ 
+   static bool ExperimentalOptionsParsingIsAllowedToFail() {
+     return DCHECK_IS_ON();
+@@ -329,6 +343,9 @@
+   // On Android, corresponds to android.os.Process.setThreadPriority() values.
+   // Do not specify for other targets.
+   std::optional<int> network_thread_priority;
++
++  // Proxy options for the engine.
++  std::optional<cronet::proto::ProxyOptions> proxy_options;
+ };
+ 
+ }  // namespace cronet
+diff --git a/components/cronet/url_request_context_config_unittest.cc b/components/cronet/url_request_context_config_unittest.cc
+--- a/components/cronet/url_request_context_config_unittest.cc
++++ b/components/cronet/url_request_context_config_unittest.cc
+@@ -138,6 +138,10 @@
+   // See http://crbug.com/696569.
+   options.Set("disable_ipv6_on_wifi", true);
+   options.Set("spdy_go_away_on_ip_change", true);
++  options.Set("tls_curves",
++              base::Value::List().Append("X25519MLKEM768").Append("P-256"));
++  options.Set("tls_extensions",
++              base::Value::List().Append("application_settings_old"));
+   std::string options_json;
+   EXPECT_TRUE(base::JSONWriter::Write(options, &options_json));
+ 
+@@ -304,6 +308,11 @@
+   EXPECT_TRUE(config->network_thread_priority);
+   EXPECT_EQ(42, config->network_thread_priority.value());
+   EXPECT_FALSE(config->bidi_stream_detect_broken_connection);
++  ASSERT_EQ(2u, config->custom_tls_curves.size());
++  EXPECT_EQ("X25519MLKEM768", config->custom_tls_curves[0]);
++  EXPECT_EQ("P-256", config->custom_tls_curves[1]);
++  ASSERT_EQ(1u, config->custom_tls_extensions.size());
++  EXPECT_EQ("application_settings_old", config->custom_tls_extensions[0]);
+ 
+   // When UseDnsHttpsSvcb option is not set, the value of net::features are
+   // used.
+diff --git a/net/base/proxy_delegate.cc b/net/base/proxy_delegate.cc
+--- a/net/base/proxy_delegate.cc
++++ b/net/base/proxy_delegate.cc
+@@ -17,4 +17,10 @@
+   return std::nullopt;
+ }
+ 
++bool ProxyDelegate::GetSocksAuthCredentials(const ProxyChain& proxy_chain,
++                                            std::string* username,
++                                            std::string* password) {
++  return false;
++}
++
+ }  // namespace net
+diff --git a/net/base/proxy_delegate.h b/net/base/proxy_delegate.h
+--- a/net/base/proxy_delegate.h
++++ b/net/base/proxy_delegate.h
+@@ -122,6 +122,14 @@
+       const std::vector<std::string>& dns_aliases,
+       const net::NetworkAnonymizationKey& network_anonymization_key) = 0;
+ 
++  // Returns SOCKS5 authentication credentials for the given proxy chain.
++  // `username` and `password` are output parameters.
++  // Returns true if credentials are available, false otherwise.
++  // Default implementation returns false (no credentials).
++  virtual bool GetSocksAuthCredentials(const ProxyChain& proxy_chain,
++                                       std::string* username,
++                                       std::string* password);
++
+   // Called after a stream creation succeeds or fails. `duration` indicates
+   // how long the attempt took, from when the jobs started to when the attempt
+   // succeeded or failed.
+diff --git a/net/socket/connect_job_params_factory.cc b/net/socket/connect_job_params_factory.cc
+--- a/net/socket/connect_job_params_factory.cc
++++ b/net/socket/connect_job_params_factory.cc
+@@ -28,6 +28,8 @@
+ #include "net/socket/socks_connect_job.h"
+ #include "net/socket/ssl_connect_job.h"
+ #include "net/socket/transport_connect_job.h"
++#include "net/base/proxy_delegate.h"
++#include "net/socket/connect_job.h"
+ #include "net/ssl/ssl_config.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "url/gurl.h"
+@@ -264,10 +266,17 @@
+     DCHECK_EQ(1u, proxy_chain.length());
+     // TODO(crbug.com/40181080): Pass `endpoint` directly (preserving scheme
+     // when available)?
++    std::string socks_username, socks_password;
++    if (proxy_server.scheme() == ProxyServer::SCHEME_SOCKS5 &&
++        common_connect_job_params &&
++        common_connect_job_params->proxy_delegate) {
++      common_connect_job_params->proxy_delegate->GetSocksAuthCredentials(
++          proxy_chain, &socks_username, &socks_password);
++    }
+     params = ConnectJobParams(base::MakeRefCounted<SOCKSSocketParams>(
+         std::move(params), proxy_server.scheme() == ProxyServer::SCHEME_SOCKS5,
+         ToHostPortPair(endpoint), network_anonymization_key,
+-        *proxy_annotation_tag));
++        *proxy_annotation_tag, socks_username, socks_password));
+   }
+ 
+   return params;
+diff --git a/net/socket/socks5_client_socket.cc b/net/socket/socks5_client_socket.cc
+--- a/net/socket/socks5_client_socket.cc
++++ b/net/socket/socks5_client_socket.cc
+@@ -38,12 +38,16 @@
+ SOCKS5ClientSocket::SOCKS5ClientSocket(
+     std::unique_ptr<StreamSocket> transport_socket,
+     const HostPortPair& destination,
+-    const NetworkTrafficAnnotationTag& traffic_annotation)
++    const NetworkTrafficAnnotationTag& traffic_annotation,
++    const std::string& username,
++    const std::string& password)
+     : io_callback_(base::BindRepeating(&SOCKS5ClientSocket::OnIOComplete,
+                                        base::Unretained(this))),
+       transport_socket_(std::move(transport_socket)),
+       destination_(destination),
+       net_log_(transport_socket_->NetLog()),
++      auth_username_(username),
++      auth_password_(password),
+       traffic_annotation_(traffic_annotation) {}
+ 
+ SOCKS5ClientSocket::~SOCKS5ClientSocket() {
+@@ -224,6 +228,20 @@
+         net_log_.EndEventWithNetErrorCode(NetLogEventType::SOCKS5_GREET_READ,
+                                           rv);
+         break;
++      case STATE_AUTH_WRITE:
++        DCHECK_EQ(OK, rv);
++        rv = DoAuthWrite();
++        break;
++      case STATE_AUTH_WRITE_COMPLETE:
++        rv = DoAuthWriteComplete(rv);
++        break;
++      case STATE_AUTH_READ:
++        DCHECK_EQ(OK, rv);
++        rv = DoAuthRead();
++        break;
++      case STATE_AUTH_READ_COMPLETE:
++        rv = DoAuthReadComplete(rv);
++        break;
+       case STATE_HANDSHAKE_WRITE:
+         DCHECK_EQ(OK, rv);
+         net_log_.BeginEvent(NetLogEventType::SOCKS5_HANDSHAKE_WRITE);
+@@ -251,8 +269,17 @@
+   return rv;
+ }
+ 
+-static constexpr std::array<uint8_t, 3> kSOCKS5GreetWriteData{
+-    0x05, 0x01, 0x00};  // no authentication
++// Greet data for no-authentication only.
++static constexpr std::array<uint8_t, 3> kSOCKS5GreetWriteDataNoAuth{
++    0x05, 0x01, 0x00};  // version 5, 1 method, no authentication
++
++// Greet data offering both no-authentication and username/password.
++static constexpr std::array<uint8_t, 4> kSOCKS5GreetWriteDataWithAuth{
++    0x05, 0x02, 0x00, 0x02};  // version 5, 2 methods, no-auth + user/pass
++
++bool SOCKS5ClientSocket::HasAuthCredentials() const {
++  return !auth_username_.empty();
++}
+ 
+ int SOCKS5ClientSocket::DoGreetWrite() {
+   // Since we only have 1 byte to send the hostname length in, if the
+@@ -263,10 +290,17 @@
+   }
+ 
+   if (!write_buf_) {
+-    auto greet_buffer =
+-        base::MakeRefCounted<WrappedIOBuffer>(kSOCKS5GreetWriteData);
+-    write_buf_ = base::MakeRefCounted<DrainableIOBuffer>(
+-        std::move(greet_buffer), greet_buffer->size());
++    if (HasAuthCredentials()) {
++      auto greet_buffer =
++          base::MakeRefCounted<WrappedIOBuffer>(kSOCKS5GreetWriteDataWithAuth);
++      write_buf_ = base::MakeRefCounted<DrainableIOBuffer>(
++          std::move(greet_buffer), greet_buffer->size());
++    } else {
++      auto greet_buffer =
++          base::MakeRefCounted<WrappedIOBuffer>(kSOCKS5GreetWriteDataNoAuth);
++      write_buf_ = base::MakeRefCounted<DrainableIOBuffer>(
++          std::move(greet_buffer), greet_buffer->size());
++    }
+   }
+ 
+   next_state_ = STATE_GREET_WRITE_COMPLETE;
+@@ -323,9 +357,109 @@
+                                    "version", read_data[0]);
+     return ERR_SOCKS_CONNECTION_FAILED;
+   }
+-  if (read_data[1] != 0x00) {
+-    net_log_.AddEventWithIntParams(NetLogEventType::SOCKS_UNEXPECTED_AUTH,
+-                                   "method", read_data[1]);
++
++  uint8_t selected_method = read_data[1];
++  if (selected_method == 0x00) {
++    // No authentication required.
++    read_buf_.reset();
++    next_state_ = STATE_HANDSHAKE_WRITE;
++    return OK;
++  }
++  if (selected_method == 0x02 && HasAuthCredentials()) {
++    // Server selected username/password authentication (RFC 1929).
++    read_buf_.reset();
++    next_state_ = STATE_AUTH_WRITE;
++    return OK;
++  }
++
++  // Server selected an unsupported method, or requires auth but we have none.
++  net_log_.AddEventWithIntParams(NetLogEventType::SOCKS_UNEXPECTED_AUTH,
++                                 "method", selected_method);
++  return ERR_SOCKS_CONNECTION_FAILED;
++}
++
++int SOCKS5ClientSocket::DoAuthWrite() {
++  next_state_ = STATE_AUTH_WRITE_COMPLETE;
++
++  if (!write_buf_) {
++    // RFC 1929 username/password sub-negotiation request:
++    // +----+------+----------+------+----------+
++    // |VER | ULEN |  UNAME   | PLEN |  PASSWD  |
++    // +----+------+----------+------+----------+
++    // | 1  |  1   | 1 to 255 |  1   | 1 to 255 |
++    // +----+------+----------+------+----------+
++    // VER = 0x01
++    std::vector<uint8_t> auth_data;
++    auth_data.reserve(3 + auth_username_.size() + auth_password_.size());
++    auth_data.push_back(0x01);  // sub-negotiation version
++    auth_data.push_back(
++        base::checked_cast<uint8_t>(auth_username_.size()));
++    auth_data.insert(auth_data.end(), auth_username_.begin(),
++                     auth_username_.end());
++    auth_data.push_back(
++        base::checked_cast<uint8_t>(auth_password_.size()));
++    auth_data.insert(auth_data.end(), auth_password_.begin(),
++                     auth_password_.end());
++
++    auto buffer =
++        base::MakeRefCounted<VectorIOBuffer>(std::move(auth_data));
++    write_buf_ = base::MakeRefCounted<DrainableIOBuffer>(
++        std::move(buffer), buffer->size());
++  }
++
++  return transport_socket_->Write(write_buf_.get(),
++                                  write_buf_->BytesRemaining(), io_callback_,
++                                  traffic_annotation_);
++}
++
++int SOCKS5ClientSocket::DoAuthWriteComplete(int result) {
++  if (result < 0)
++    return result;
++
++  write_buf_->DidConsume(result);
++  if (write_buf_->BytesRemaining() == 0) {
++    write_buf_.reset();
++    next_state_ = STATE_AUTH_READ;
++  } else {
++    next_state_ = STATE_AUTH_WRITE;
++  }
++  return OK;
++}
++
++int SOCKS5ClientSocket::DoAuthRead() {
++  next_state_ = STATE_AUTH_READ_COMPLETE;
++  // RFC 1929 response is 2 bytes: VER (0x01) + STATUS.
++  static const unsigned int kAuthResponseSize = 2;
++  if (!read_buf_) {
++    read_buf_ = base::MakeRefCounted<GrowableIOBuffer>();
++    read_buf_->SetCapacity(kAuthResponseSize);
++  }
++  return transport_socket_->Read(read_buf_.get(),
++                                 read_buf_->RemainingCapacity(), io_callback_);
++}
++
++int SOCKS5ClientSocket::DoAuthReadComplete(int result) {
++  if (result < 0)
++    return result;
++
++  if (result == 0) {
++    net_log_.AddEvent(
++        NetLogEventType::SOCKS_UNEXPECTEDLY_CLOSED_DURING_GREETING);
++    return ERR_SOCKS_CONNECTION_FAILED;
++  }
++
++  read_buf_->set_offset(read_buf_->offset() + result);
++  if (read_buf_->RemainingCapacity() > 0) {
++    next_state_ = STATE_AUTH_READ;
++    return OK;
++  }
++
++  // Got the auth response.
++  base::span<uint8_t> read_data = read_buf_->span_before_offset();
++  // VER must be 0x01, STATUS must be 0x00 (success).
++  if (read_data[0] != 0x01 || read_data[1] != 0x00) {
++    LOG(ERROR) << "SOCKS5 authentication failed: ver=" << read_data[0]
++               << " status=" << read_data[1];
+     return ERR_SOCKS_CONNECTION_FAILED;
+   }
+ 
+diff --git a/net/socket/socks5_client_socket.h b/net/socket/socks5_client_socket.h
+--- a/net/socket/socks5_client_socket.h
++++ b/net/socket/socks5_client_socket.h
+@@ -39,7 +39,9 @@
+   // proxy side.
+   SOCKS5ClientSocket(std::unique_ptr<StreamSocket> transport_socket,
+                      const HostPortPair& destination,
+-                     const NetworkTrafficAnnotationTag& traffic_annotation);
++                     const NetworkTrafficAnnotationTag& traffic_annotation,
++                     const std::string& username = std::string(),
++                     const std::string& password = std::string());
+ 
+   SOCKS5ClientSocket(const SOCKS5ClientSocket&) = delete;
+   SOCKS5ClientSocket& operator=(const SOCKS5ClientSocket&) = delete;
+@@ -82,6 +84,10 @@
+     STATE_GREET_WRITE_COMPLETE,
+     STATE_GREET_READ,
+     STATE_GREET_READ_COMPLETE,
++    STATE_AUTH_WRITE,
++    STATE_AUTH_WRITE_COMPLETE,
++    STATE_AUTH_READ,
++    STATE_AUTH_READ_COMPLETE,
+     STATE_HANDSHAKE_WRITE,
+     STATE_HANDSHAKE_WRITE_COMPLETE,
+     STATE_HANDSHAKE_READ,
+@@ -116,9 +122,16 @@
+   int DoGreetReadComplete(int result);
+   int DoGreetWrite();
+   int DoGreetWriteComplete(int result);
++  int DoAuthWrite();
++  int DoAuthWriteComplete(int result);
++  int DoAuthRead();
++  int DoAuthReadComplete(int result);
+ 
+   // Creates a DrainableIOBuffer containing the SOCKS handshake.
+   scoped_refptr<DrainableIOBuffer> BuildHandshakeWriteBuffer() const;
++
++  // Returns true if username/password authentication credentials are available.
++  bool HasAuthCredentials() const;
+ 
+   CompletionRepeatingCallback io_callback_;
+ 
+@@ -147,6 +160,10 @@
+ 
+   NetLogWithSource net_log_;
+ 
++  // SOCKS5 authentication credentials (RFC 1929).
++  const std::string auth_username_;
++  const std::string auth_password_;
++
+   // Traffic annotation for socket control.
+   NetworkTrafficAnnotationTag traffic_annotation_;
+ };
+diff --git a/net/socket/socks_connect_job.cc b/net/socket/socks_connect_job.cc
+--- a/net/socket/socks_connect_job.cc
++++ b/net/socket/socks_connect_job.cc
+@@ -29,11 +29,15 @@
+     bool socks_v5,
+     const HostPortPair& host_port_pair,
+     const NetworkAnonymizationKey& network_anonymization_key,
+-    const NetworkTrafficAnnotationTag& traffic_annotation)
++    const NetworkTrafficAnnotationTag& traffic_annotation,
++    const std::string& username,
++    const std::string& password)
+     : transport_params_(nested_params.take_transport()),
+       destination_(host_port_pair),
+       socks_v5_(socks_v5),
+       network_anonymization_key_(network_anonymization_key),
++      username_(username),
++      password_(password),
+       traffic_annotation_(traffic_annotation) {}
+ 
+ SOCKSSocketParams::~SOCKSSocketParams() = default;
+@@ -187,7 +191,8 @@
+   if (socks_params_->is_socks_v5()) {
+     socket_ = std::make_unique<SOCKS5ClientSocket>(
+         transport_connect_job_->PassSocket(), socks_params_->destination(),
+-        socks_params_->traffic_annotation());
++        socks_params_->traffic_annotation(),
++        socks_params_->username(), socks_params_->password());
+   } else {
+     // TODO(crbug.com/393349123): Handle resolved DNS aliases for socks4.
+     auto socks_socket = std::make_unique<SOCKSClientSocket>(
+diff --git a/net/socket/socks_connect_job.h b/net/socket/socks_connect_job.h
+--- a/net/socket/socks_connect_job.h
++++ b/net/socket/socks_connect_job.h
+@@ -36,7 +36,9 @@
+                     bool socks_v5,
+                     const HostPortPair& host_port_pair,
+                     const NetworkAnonymizationKey& network_anonymization_key,
+-                    const NetworkTrafficAnnotationTag& traffic_annotation);
++                    const NetworkTrafficAnnotationTag& traffic_annotation,
++                    const std::string& username = std::string(),
++                    const std::string& password = std::string());
+ 
+   SOCKSSocketParams(const SOCKSSocketParams&) = delete;
+   SOCKSSocketParams& operator=(const SOCKSSocketParams&) = delete;
+@@ -46,6 +48,8 @@
+   }
+   const HostPortPair& destination() const { return destination_; }
+   bool is_socks_v5() const { return socks_v5_; }
++  const std::string& username() const { return username_; }
++  const std::string& password() const { return password_; }
+   const NetworkAnonymizationKey& network_anonymization_key() {
+     return network_anonymization_key_;
+   }
+@@ -64,6 +68,8 @@
+   const HostPortPair destination_;
+   const bool socks_v5_;
+   const NetworkAnonymizationKey network_anonymization_key_;
++  const std::string username_;
++  const std::string password_;
+ 
+   NetworkTrafficAnnotationTag traffic_annotation_;
+ };
+diff --git a/net/socket/ssl_client_socket_impl.cc b/net/socket/ssl_client_socket_impl.cc
+--- a/net/socket/ssl_client_socket_impl.cc
++++ b/net/socket/ssl_client_socket_impl.cc
+@@ -754,18 +754,37 @@
+   if (ssl_config_.require_ecdhe)
+     command.append(":!kRSA");
+ 
+-  // Remove any disabled ciphers.
+-  for (uint16_t id : context_->config().disabled_cipher_suites) {
+-    const SSL_CIPHER* cipher = SSL_get_cipher_by_value(id);
+-    if (cipher) {
+-      command.append(":!");
+-      command.append(SSL_CIPHER_get_name(cipher));
+-    }
+-  }
+-
+-  if (!SSL_set_strict_cipher_list(ssl_.get(), command.c_str())) {
+-    LOG(ERROR) << "SSL_set_cipher_list('" << command << "') failed";
+-    return ERR_UNEXPECTED;
++  // Check if custom cipher order is enabled
++  if (context_->config().use_custom_cipher_order &&
++      !context_->config().custom_cipher_suite_order.empty()) {
++    // BoringSSL 145 exposes ordering for TLS 1.2 through its cipher string.
++    // TLS 1.3 continues to use Chromium defaults. Reject unsupported IDs.
++    std::string custom_ciphers;
++    for (uint16_t id : context_->config().custom_cipher_suite_order) {
++      const SSL_CIPHER* cipher = SSL_get_cipher_by_value(id);
++      if (!cipher || id >= 0x1301 && id <= 0x1303)
++        return ERR_INVALID_ARGUMENT;
++      if (!custom_ciphers.empty())
++        custom_ciphers.append(":");
++      custom_ciphers.append(SSL_CIPHER_get_name(cipher));
++    }
++    if (!SSL_set_strict_cipher_list(ssl_.get(), custom_ciphers.c_str()))
++      return ERR_INVALID_ARGUMENT;
++  } else {
++    // Use default cipher list with disabled ciphers
++    // Remove any disabled ciphers.
++    for (uint16_t id : context_->config().disabled_cipher_suites) {
++      const SSL_CIPHER* cipher = SSL_get_cipher_by_value(id);
++      if (cipher) {
++        command.append(":!");
++        command.append(SSL_CIPHER_get_name(cipher));
++      }
++    }
++
++    if (!SSL_set_strict_cipher_list(ssl_.get(), command.c_str())) {
++      LOG(ERROR) << "SSL_set_cipher_list('" << command << "') failed";
++      return ERR_UNEXPECTED;
++    }
+   }
+ 
+   // Disable SHA-1 server signatures.
+@@ -782,9 +801,10 @@
+     return ERR_UNEXPECTED;
+   }
+ 
+-  SSL_set_alps_use_new_codepoint(
+-      ssl_.get(),
+-      base::FeatureList::IsEnabled(features::kUseNewAlpsCodepointHttp2));
++  const bool alps_use_new_codepoint =
++      context_->config().alps_use_new_codepoint.value_or(
++          base::FeatureList::IsEnabled(features::kUseNewAlpsCodepointHttp2));
++  SSL_set_alps_use_new_codepoint(ssl_.get(), alps_use_new_codepoint);
+ 
+   if (!ssl_config_.alpn_protos.empty()) {
+     std::vector<uint8_t> wire_protos =
+@@ -844,7 +864,8 @@
+     }
+   }
+ 
+-  SSL_set_permute_extensions(ssl_.get(), 1);
++  SSL_set_permute_extensions(
++      ssl_.get(), context_->config().permute_extensions ? 1 : 0);
+ 
+   // Configure BoringSSL to send Trust Anchor IDs, if provided.
+   if (ssl_config_.trust_anchor_ids.has_value() &&
+diff --git a/net/ssl/ssl_config_service.h b/net/ssl/ssl_config_service.h
+--- a/net/ssl/ssl_config_service.h
++++ b/net/ssl/ssl_config_service.h
+@@ -87,10 +87,27 @@
+   // TLS 1.3 to prefer AES-256-GCM over AES-128-GCM over ChaCha20-Poly1305.
+   bool tls13_cipher_prefer_aes_256 = false;
+ 
++  // Custom cipher suite order. If non-empty and use_custom_cipher_order is
++  // true, this list will be used as the exact cipher suite list in the order
++  // specified, overriding BoringSSL's default ordering.
++  std::vector<uint16_t> custom_cipher_suite_order;
++
++  // If true, use custom_cipher_suite_order instead of the default cipher list.
++  bool use_custom_cipher_order = false;
++
+   // Ordered list of NamedGroups that are supported, used to configure
+   // supported_groups and key_share. Set to `kDefaultSSLSupportedGroups` by
+   // default.
+   std::vector<SSLNamedGroupInfo> supported_named_groups;
++
++  // Controls whether ClientHello extensions are permuted.
++  bool permute_extensions = true;
++
++  // Optional override for ALPS extension codepoint selection.
++  // - true: use TLSEXT_TYPE_application_settings (17613)
++  // - false: use TLSEXT_TYPE_application_settings_old (17513)
++  // - nullopt: use default feature flag behavior
++  std::optional<bool> alps_use_new_codepoint;
+ 
+   // Controls whether ECH is enabled.
+   bool ech_enabled = true;
+diff --git a/components/cronet/native/BUILD.gn b/components/cronet/native/BUILD.gn
+--- a/components/cronet/native/BUILD.gn
++++ b/components/cronet/native/BUILD.gn
+@@ -68,6 +68,8 @@
+     # Generated from cronet.idl.
+     "generated/cronet.idl_impl_interface.cc",
+     "generated/cronet.idl_impl_struct.cc",
++    "cronet_websocket.cc",
++    "cronet_websocket.h",
+   ]
+ }
+ 
+diff --git a/components/cronet/native/cronet_websocket.cc b/components/cronet/native/cronet_websocket.cc
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/native/cronet_websocket.cc
+@@ -0,0 +1,492 @@
++// Copyright 2024 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "components/cronet/native/cronet_websocket.h"
++
++#include <tuple>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/strings/string_split.h"
++#include "components/cronet/cronet_context.h"
++#include "components/cronet/cronet_proxy_delegate.h"
++#include "base/strings/utf_string_conversions.h"
++#include "net/base/auth.h"
++#include "components/cronet/native/engine.h"
++#include "net/base/io_buffer.h"
++#include "net/base/isolation_info.h"
++#include "net/base/net_errors.h"
++#include "net/cookies/site_for_cookies.h"
++#include "net/http/http_request_headers.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "net/url_request/url_request_context.h"
++#include "net/websockets/websocket_channel.h"
++#include "net/websockets/websocket_frame.h"
++#include "net/websockets/websocket_handshake_request_info.h"
++#include "net/websockets/websocket_handshake_response_info.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace cronet {
++
++namespace {
++
++constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
++    net::DefineNetworkTrafficAnnotation("cronet_websocket", R"(
++    semantics {
++      sender: "Cronet WebSocket"
++      description: "WebSocket connection initiated through Cronet C API."
++      trigger: "Application calls Cronet_WebSocket_Connect."
++      data: "Application-defined WebSocket messages."
++      destination: OTHER
++      destination_other: "Application-specified WebSocket server."
++    }
++    policy {
++      cookies_allowed: NO
++      setting: "Controlled by the application."
++    })");
++
++}  // namespace
++
++// =============================================================================
++// WebSocketEventBridge
++// =============================================================================
++
++WebSocketEventBridge::WebSocketEventBridge(CronetWebSocket* owner)
++    : owner_(owner) {}
++
++WebSocketEventBridge::~WebSocketEventBridge() = default;
++
++void WebSocketEventBridge::Detach() {
++  owner_ = nullptr;
++}
++
++void WebSocketEventBridge::OnCreateURLRequest(net::URLRequest* request) {}
++
++int WebSocketEventBridge::OnURLRequestConnected(
++    net::URLRequest* request,
++    const net::TransportInfo& info,
++    net::CompletionOnceCallback callback) {
++  return net::OK;
++}
++
++void WebSocketEventBridge::OnAddChannelResponse(
++    std::unique_ptr<net::WebSocketHandshakeResponseInfo> response,
++    const std::string& selected_subprotocol,
++    const std::string& extensions) {
++  if (owner_) {
++    owner_->OnOpen(selected_subprotocol);
++  }
++}
++
++void WebSocketEventBridge::OnDataFrame(
++    bool fin,
++    WebSocketMessageType type,
++    base::span<const char> payload) {
++  if (owner_) {
++    owner_->OnMessage(fin, type, payload);
++  }
++}
++
++bool WebSocketEventBridge::HasPendingDataFrames() {
++  return false;
++}
++
++void WebSocketEventBridge::OnSendDataFrameDone() {}
++
++void WebSocketEventBridge::OnClosingHandshake() {}
++
++void WebSocketEventBridge::OnDropChannel(bool was_clean,
++                                          uint16_t code,
++                                          const std::string& reason) {
++  if (owner_) {
++    owner_->OnClose(was_clean, code, reason);
++  }
++}
++
++void WebSocketEventBridge::OnFailChannel(const std::string& message,
++                                          int net_error,
++                                          std::optional<int> response_code) {
++  if (owner_) {
++    owner_->OnFail(message, net_error);
++  }
++}
++
++void WebSocketEventBridge::OnStartOpeningHandshake(
++    std::unique_ptr<net::WebSocketHandshakeRequestInfo> request) {}
++
++void WebSocketEventBridge::OnSSLCertificateError(
++    std::unique_ptr<SSLErrorCallbacks> ssl_error_callbacks,
++    const GURL& url,
++    int net_error,
++    const net::SSLInfo& ssl_info,
++    bool fatal) {
++  if (owner_) {
++    owner_->OnSSLError(std::move(ssl_error_callbacks), net_error, ssl_info);
++  } else {
++    ssl_error_callbacks->CancelSSLRequest(net_error, &ssl_info);
++  }
++}
++
++int WebSocketEventBridge::OnAuthRequired(
++    const net::AuthChallengeInfo& auth_info,
++    scoped_refptr<net::HttpResponseHeaders> response_headers,
++    const net::IPEndPoint& socket_address,
++    base::OnceCallback<void(const net::AuthCredentials*)> callback,
++    std::optional<net::AuthCredentials>* credentials) {
++  net::AuthCredentials auth;
++  if (owner_ && owner_->GetProxyAuthCredentials(auth_info, &auth))
++    *credentials = std::move(auth);
++  else
++    *credentials = std::nullopt;
++  return net::OK;
++}
++
++// =============================================================================
++// CronetWebSocket
++// =============================================================================
++
++CronetWebSocket::CronetWebSocket(Cronet_EngineImpl* engine,
++                                 const Cronet_WebSocket_Callbacks* callbacks,
++                                 void* user_data)
++    : engine_(engine),
++      callbacks_(*callbacks),
++      user_data_(user_data),
++      destroy_done_(base::WaitableEvent::ResetPolicy::MANUAL,
++                    base::WaitableEvent::InitialState::NOT_SIGNALED) {}
++
++CronetWebSocket::~CronetWebSocket() = default;
++
++int CronetWebSocket::Connect(const std::string& url,
++                              const std::string& sub_protocols,
++                              const std::string& origin,
++                              const std::string& extra_headers_str) {
++  GURL gurl(url);
++  if (!gurl.is_valid() || (!gurl.SchemeIs("ws") && !gurl.SchemeIs("wss"))) {
++    return net::ERR_INVALID_URL;
++  }
++
++  std::vector<std::string> protocols;
++  if (!sub_protocols.empty()) {
++    protocols = base::SplitString(sub_protocols, ",",
++                                  base::TRIM_WHITESPACE,
++                                  base::SPLIT_WANT_NONEMPTY);
++  }
++
++  // Parse extra headers: "\r\n"-delimited "Name: Value" pairs.
++  net::HttpRequestHeaders extra_headers;
++  if (!extra_headers_str.empty()) {
++    std::vector<std::string> lines = base::SplitString(
++        extra_headers_str, "\r\n",
++        base::KEEP_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
++    for (const auto& line : lines) {
++      size_t colon_pos = line.find(':');
++      if (colon_pos != std::string::npos && colon_pos > 0) {
++        std::string name = line.substr(0, colon_pos);
++        std::string value = line.substr(colon_pos + 1);
++        // Trim leading whitespace from value.
++        size_t start = value.find_first_not_of(" \t");
++        if (start != std::string::npos) value = value.substr(start);
++        extra_headers.SetHeader(name, value);
++      }
++    }
++  }
++
++  CronetContext* context = engine_->cronet_url_request_context();
++  if (!context) {
++    return net::ERR_FAILED;
++  }
++
++  context->PostTaskToNetworkThread(
++      FROM_HERE,
++      base::BindOnce(&CronetWebSocket::DoConnect, base::Unretained(this),
++                     url, protocols, origin, std::move(extra_headers)));
++  return net::OK;
++}
++
++void CronetWebSocket::DoConnect(const std::string& url,
++                                const std::vector<std::string>& protocols,
++                                const std::string& origin,
++                                net::HttpRequestHeaders extra_headers) {
++  CronetContext* context = engine_->cronet_url_request_context();
++  net::URLRequestContext* url_request_context =
++      context->GetURLRequestContext();
++
++  // Bridge is owned by the channel (via unique_ptr). We don't own it.
++  auto bridge = std::make_unique<WebSocketEventBridge>(this);
++
++  channel_ = std::make_unique<net::WebSocketChannel>(
++      std::move(bridge), url_request_context);
++
++  GURL gurl(url);
++  url::Origin ws_origin = origin.empty()
++      ? url::Origin::Create(gurl)
++      : url::Origin::Create(GURL(origin));
++
++  net::SiteForCookies site_for_cookies =
++      net::SiteForCookies::FromOrigin(ws_origin);
++
++  channel_->SendAddChannelRequest(
++      gurl, protocols, ws_origin, site_for_cookies,
++      net::StorageAccessApiStatus::kNone,
++      net::IsolationInfo::CreateTransient(std::nullopt),
++      extra_headers, kTrafficAnnotation);
++
++  base::AutoLock lock(lock_);
++  connected_ = true;
++}
++
++int CronetWebSocket::Send(Cronet_WebSocket_MessageType type,
++                           const void* data, uint64_t len) {
++  base::AutoLock lock(lock_);
++  if (!connected_ || closing_ || destroyed_) {
++    return net::ERR_FAILED;
++  }
++
++  CronetContext* context = engine_->cronet_url_request_context();
++  if (!context) {
++    return net::ERR_FAILED;
++  }
++
++  auto buffer = base::MakeRefCounted<net::IOBufferWithSize>(len);
++  // SAFETY: caller guarantees |data| has at least |len| bytes.
++  UNSAFE_BUFFERS(memcpy(buffer->data(), data, len));
++
++  net::WebSocketFrameHeader::OpCode opcode =
++      (type == Cronet_WebSocket_MESSAGE_TEXT)
++          ? net::WebSocketFrameHeader::kOpCodeText
++          : net::WebSocketFrameHeader::kOpCodeBinary;
++
++  context->PostTaskToNetworkThread(
++      FROM_HERE,
++      base::BindOnce(
++          [](net::WebSocketChannel* channel,
++             net::WebSocketFrameHeader::OpCode opcode,
++             scoped_refptr<net::IOBuffer> buffer, size_t size) {
++            if (channel) {
++              std::ignore =
++                  channel->SendFrame(/*fin=*/true, opcode, buffer, size);
++            }
++          },
++          channel_.get(), opcode, std::move(buffer),
++          static_cast<size_t>(len)));
++  return net::OK;
++}
++
++int CronetWebSocket::Close(uint16_t code, const std::string& reason) {
++  base::AutoLock lock(lock_);
++  if (!connected_ || closing_ || destroyed_) {
++    return net::ERR_FAILED;
++  }
++  closing_ = true;
++
++  CronetContext* context = engine_->cronet_url_request_context();
++  if (!context) {
++    return net::ERR_FAILED;
++  }
++
++  context->PostTaskToNetworkThread(
++      FROM_HERE,
++      base::BindOnce(
++          [](net::WebSocketChannel* channel, uint16_t code,
++             const std::string& reason) {
++            if (channel) {
++              std::ignore = channel->StartClosingHandshake(code, reason);
++            }
++          },
++          channel_.get(), code, reason));
++  return net::OK;
++}
++
++void CronetWebSocket::Destroy() {
++  {
++    base::AutoLock lock(lock_);
++    if (destroyed_) {
++      return;
++    }
++    destroyed_ = true;
++  }
++
++  CronetContext* context = engine_->cronet_url_request_context();
++  if (context && context->IsOnNetworkThread()) {
++    DoDestroy();
++    delete this;
++    return;
++  }
++
++  if (context) {
++    context->PostTaskToNetworkThread(
++        FROM_HERE,
++        base::BindOnce(&CronetWebSocket::DoDestroy, base::Unretained(this)));
++    // Wait for network thread to finish destroying the channel.
++    destroy_done_.Wait();
++  }
++  delete this;
++}
++
++void CronetWebSocket::DoDestroy() {
++  // Runs on the network thread.
++  if (channel_) {
++    // If the connection is still open, start a closing handshake so
++    // the underlying socket is returned to the pool properly.
++    bool was_connected = false;
++    {
++      base::AutoLock lock(lock_);
++      was_connected = connected_ && !closing_;
++    }
++    if (was_connected) {
++      std::ignore = channel_->StartClosingHandshake(
++          1000, "going away");
++    }
++    // Destroy the channel (which destroys the bridge).
++    channel_.reset();
++  }
++  destroy_done_.Signal();
++}
++
++// --- Event handlers called by the bridge ---
++
++bool CronetWebSocket::GetProxyAuthCredentials(
++    const net::AuthChallengeInfo& auth_info, net::AuthCredentials* credentials) {
++  auto* context = engine_->cronet_url_request_context()->GetURLRequestContext();
++  auto* delegate = static_cast<CronetProxyDelegate*>(context->proxy_delegate());
++  std::string username, password;
++  if (!auth_info.is_proxy || proxy_auth_attempted_ || !delegate ||
++      !delegate->GetHttpProxyAuthCredentials(auth_info.challenger.host(),
++                                            auth_info.challenger.port(),
++                                            &username, &password))
++    return false;
++  proxy_auth_attempted_ = true;
++  *credentials = net::AuthCredentials(base::UTF8ToUTF16(username),
++                                     base::UTF8ToUTF16(password));
++  return true;
++}
++
++void CronetWebSocket::OnOpen(const std::string& protocol) {
++  if (callbacks_.on_open) {
++    Cronet_WebSocketPtr handle = reinterpret_cast<Cronet_WebSocketPtr>(this);
++    callbacks_.on_open(handle, user_data_, protocol.c_str());
++  }
++  // Kick off reading from the WebSocket stream.
++  if (channel_) {
++    std::ignore = channel_->ReadFrames();
++  }
++}
++
++void CronetWebSocket::OnMessage(bool fin, int type,
++                                 base::span<const char> payload) {
++  if (type != 0) {
++    current_message_type_ = type;
++    message_buffer_.clear();
++  }
++  message_buffer_.append(payload.data(), payload.size());
++
++  if (fin && callbacks_.on_message) {
++    Cronet_WebSocketPtr handle = reinterpret_cast<Cronet_WebSocketPtr>(this);
++    Cronet_WebSocket_MessageType msg_type =
++        (current_message_type_ == net::WebSocketFrameHeader::kOpCodeText)
++            ? Cronet_WebSocket_MESSAGE_TEXT
++            : Cronet_WebSocket_MESSAGE_BINARY;
++    callbacks_.on_message(handle, user_data_, msg_type,
++                          message_buffer_.data(), message_buffer_.size());
++    message_buffer_.clear();
++  }
++}
++
++void CronetWebSocket::OnClose(bool was_clean, uint16_t code,
++                                const std::string& reason) {
++  {
++    base::AutoLock lock(lock_);
++    connected_ = false;
++  }
++  if (callbacks_.on_close) {
++    Cronet_WebSocketPtr handle = reinterpret_cast<Cronet_WebSocketPtr>(this);
++    callbacks_.on_close(handle, user_data_, was_clean ? 1 : 0, code,
++                        reason.c_str());
++  }
++}
++
++void CronetWebSocket::OnFail(const std::string& message, int net_error) {
++  LOG(ERROR) << "CronetWebSocket::OnFail: " << message
++             << ", net_error=" << net_error;
++  {
++    base::AutoLock lock(lock_);
++    connected_ = false;
++  }
++  if (callbacks_.on_error) {
++    Cronet_WebSocketPtr handle = reinterpret_cast<Cronet_WebSocketPtr>(this);
++    callbacks_.on_error(handle, user_data_, net_error, message.c_str());
++  }
++}
++
++void CronetWebSocket::OnSSLError(
++    std::unique_ptr<net::WebSocketEventInterface::SSLErrorCallbacks> cbs,
++    int net_error, const net::SSLInfo& ssl_info) {
++  cbs->CancelSSLRequest(net_error, &ssl_info);
++}
++
++}  // namespace cronet
++
++// =============================================================================
++// C API entry points
++// =============================================================================
++
++extern "C" {
++
++Cronet_WebSocketPtr
++Cronet_WebSocket_Create(Cronet_EnginePtr engine,
++                        const Cronet_WebSocket_Callbacks* callbacks,
++                        void* user_data) {
++  if (!engine || !callbacks) {
++    return nullptr;
++  }
++  auto* engine_impl = static_cast<cronet::Cronet_EngineImpl*>(engine);
++  auto* ws = new cronet::CronetWebSocket(engine_impl, callbacks, user_data);
++  return reinterpret_cast<Cronet_WebSocketPtr>(ws);
++}
++
++int Cronet_WebSocket_Connect(Cronet_WebSocketPtr ws,
++                             const char* url,
++                             const char* sub_protocols,
++                             const char* origin,
++                             const char* extra_headers) {
++  if (!ws || !url) {
++    return -1;
++  }
++  auto* impl = reinterpret_cast<cronet::CronetWebSocket*>(ws);
++  return impl->Connect(url,
++                       sub_protocols ? sub_protocols : "",
++                       origin ? origin : "",
++                       extra_headers ? extra_headers : "");
++}
++
++int Cronet_WebSocket_Send(Cronet_WebSocketPtr ws,
++                          Cronet_WebSocket_MessageType type,
++                          const void* data, uint64_t len) {
++  if (!ws || (!data && len > 0)) {
++    return -1;
++  }
++  auto* impl = reinterpret_cast<cronet::CronetWebSocket*>(ws);
++  return impl->Send(type, data, len);
++}
++
++int Cronet_WebSocket_Close(Cronet_WebSocketPtr ws,
++                           uint16_t code, const char* reason) {
++  if (!ws) {
++    return -1;
++  }
++  auto* impl = reinterpret_cast<cronet::CronetWebSocket*>(ws);
++  return impl->Close(code, reason ? reason : "");
++}
++
++void Cronet_WebSocket_Destroy(Cronet_WebSocketPtr ws) {
++  if (!ws) {
++    return;
++  }
++  auto* impl = reinterpret_cast<cronet::CronetWebSocket*>(ws);
++  impl->Destroy();  // Handles network-thread cleanup, then deletes self.
++}
++
++}  // extern "C"
+diff --git a/components/cronet/native/cronet_websocket.h b/components/cronet/native/cronet_websocket.h
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/native/cronet_websocket.h
+@@ -0,0 +1,143 @@
++// Copyright 2024 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef COMPONENTS_CRONET_NATIVE_CRONET_WEBSOCKET_H_
++#define COMPONENTS_CRONET_NATIVE_CRONET_WEBSOCKET_H_
++
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "base/compiler_specific.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/synchronization/lock.h"
++#include "base/synchronization/waitable_event.h"
++#include "components/cronet/native/include/cronet_websocket_c.h"
++#include "net/http/http_request_headers.h"
++#include "net/websockets/websocket_event_interface.h"
++
++namespace net {
++class WebSocketChannel;
++class URLRequestContext;
++}  // namespace net
++
++namespace cronet {
++
++class CronetContext;
++class Cronet_EngineImpl;
++class CronetWebSocket;
++
++// Bridge class owned by WebSocketChannel via unique_ptr.
++// Forwards events to CronetWebSocket. When CronetWebSocket is destroyed,
++// it sets owner_ to null so the bridge stops forwarding.
++class WebSocketEventBridge : public net::WebSocketEventInterface {
++ public:
++  explicit WebSocketEventBridge(CronetWebSocket* owner);
++  ~WebSocketEventBridge() override;
++
++  void Detach();  // Called by CronetWebSocket before channel destruction.
++
++ private:
++  void OnCreateURLRequest(net::URLRequest* request) override;
++  int OnURLRequestConnected(
++      net::URLRequest* request,
++      const net::TransportInfo& info,
++      net::CompletionOnceCallback callback) override;
++  void OnAddChannelResponse(
++      std::unique_ptr<net::WebSocketHandshakeResponseInfo> response,
++      const std::string& selected_subprotocol,
++      const std::string& extensions) override;
++  void OnDataFrame(bool fin,
++                   WebSocketMessageType type,
++                   base::span<const char> payload) override;
++  bool HasPendingDataFrames() override;
++  void OnSendDataFrameDone() override;
++  void OnClosingHandshake() override;
++  void OnDropChannel(bool was_clean,
++                     uint16_t code,
++                     const std::string& reason) override;
++  void OnFailChannel(const std::string& message,
++                     int net_error,
++                     std::optional<int> response_code) override;
++  void OnStartOpeningHandshake(
++      std::unique_ptr<net::WebSocketHandshakeRequestInfo> request) override;
++  void OnSSLCertificateError(
++      std::unique_ptr<SSLErrorCallbacks> ssl_error_callbacks,
++      const GURL& url,
++      int net_error,
++      const net::SSLInfo& ssl_info,
++      bool fatal) override;
++  int OnAuthRequired(
++      const net::AuthChallengeInfo& auth_info,
++      scoped_refptr<net::HttpResponseHeaders> response_headers,
++      const net::IPEndPoint& socket_address,
++      base::OnceCallback<void(const net::AuthCredentials*)> callback,
++      std::optional<net::AuthCredentials>* credentials) override;
++
++  RAW_PTR_EXCLUSION CronetWebSocket* owner_;  // May become null.
++};
++
++// Internal implementation behind the opaque Cronet_WebSocket handle.
++class CronetWebSocket {
++ public:
++  CronetWebSocket(Cronet_EngineImpl* engine,
++                  const Cronet_WebSocket_Callbacks* callbacks,
++                  void* user_data);
++  ~CronetWebSocket();
++
++  CronetWebSocket(const CronetWebSocket&) = delete;
++  CronetWebSocket& operator=(const CronetWebSocket&) = delete;
++
++  int Connect(const std::string& url,
++              const std::string& sub_protocols,
++              const std::string& origin,
++              const std::string& extra_headers);
++  int Send(Cronet_WebSocket_MessageType type,
++           const void* data, uint64_t len);
++  int Close(uint16_t code, const std::string& reason);
++  void Destroy();  // Must be called instead of delete.
++
++  // Event handlers called by the bridge on the network thread.
++  bool GetProxyAuthCredentials(const net::AuthChallengeInfo& auth_info,
++                               net::AuthCredentials* credentials);
++  void OnOpen(const std::string& protocol);
++  void OnMessage(bool fin, int type, base::span<const char> payload);
++  void OnClose(bool was_clean, uint16_t code, const std::string& reason);
++  void OnFail(const std::string& message, int net_error);
++  void OnSSLError(
++      std::unique_ptr<net::WebSocketEventInterface::SSLErrorCallbacks> cbs,
++      int net_error, const net::SSLInfo& ssl_info);
++
++ private:
++  void DoConnect(const std::string& url,
++                 const std::vector<std::string>& protocols,
++                 const std::string& origin,
++                 net::HttpRequestHeaders extra_headers);
++  void DoDestroy();
++
++  bool proxy_auth_attempted_ = false;
++  raw_ptr<Cronet_EngineImpl> engine_;
++  Cronet_WebSocket_Callbacks callbacks_;
++  RAW_PTR_EXCLUSION void* user_data_;
++
++  // Channel and bridge live on the network thread.
++  // channel_ owns the bridge via unique_ptr<WebSocketEventInterface>.
++  std::unique_ptr<net::WebSocketChannel> channel_;
++
++  // Buffer for assembling fragmented messages.
++  std::string message_buffer_;
++  int current_message_type_ = 0;
++
++  base::Lock lock_;
++  bool connected_ = false;
++  bool closing_ = false;
++  bool destroyed_ = false;
++
++  base::WaitableEvent destroy_done_;
++};
++
++}  // namespace cronet
++
++#endif  // COMPONENTS_CRONET_NATIVE_CRONET_WEBSOCKET_H_
+diff --git a/components/cronet/native/include/cronet_websocket_c.h b/components/cronet/native/include/cronet_websocket_c.h
+new file mode 100644
+--- /dev/null
++++ b/components/cronet/native/include/cronet_websocket_c.h
+@@ -0,0 +1,90 @@
++// Copyright 2024 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef COMPONENTS_CRONET_NATIVE_INCLUDE_CRONET_WEBSOCKET_C_H_
++#define COMPONENTS_CRONET_NATIVE_INCLUDE_CRONET_WEBSOCKET_C_H_
++
++#include "cronet_export.h"
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct Cronet_Engine Cronet_Engine;
++typedef Cronet_Engine* Cronet_EnginePtr;
++typedef struct Cronet_WebSocket* Cronet_WebSocketPtr;
++
++typedef enum {
++  Cronet_WebSocket_MESSAGE_TEXT = 1,
++  Cronet_WebSocket_MESSAGE_BINARY = 2,
++} Cronet_WebSocket_MessageType;
++
++typedef struct {
++  // Called when the WebSocket connection is established.
++  // |protocol| is the negotiated sub-protocol (may be empty).
++  void (*on_open)(Cronet_WebSocketPtr ws, void* user_data,
++                  const char* protocol);
++
++  // Called when a complete message is received.
++  // |data|/|len| is the payload. For TEXT, data is valid UTF-8.
++  void (*on_message)(Cronet_WebSocketPtr ws, void* user_data,
++                     Cronet_WebSocket_MessageType type,
++                     const void* data, uint64_t len);
++
++  // Called when the connection is closed.
++  // |was_clean| is 1 if the close handshake completed normally.
++  void (*on_close)(Cronet_WebSocketPtr ws, void* user_data,
++                   int was_clean, uint16_t code, const char* reason);
++
++  // Called when the connection fails.
++  // |net_error| is a Chromium net error code.
++  void (*on_error)(Cronet_WebSocketPtr ws, void* user_data,
++                   int net_error, const char* message);
++} Cronet_WebSocket_Callbacks;
++
++// Create a WebSocket handle bound to the given engine.
++// |callbacks| is copied internally. |user_data| is forwarded to every callback.
++CRONET_EXPORT Cronet_WebSocketPtr
++Cronet_WebSocket_Create(Cronet_EnginePtr engine,
++                        const Cronet_WebSocket_Callbacks* callbacks,
++                        void* user_data);
++
++// Connect to |url| (ws:// or wss://).
++// |sub_protocols| is comma-separated list (may be NULL).
++// |origin| is the Origin header (may be NULL).
++// |extra_headers| is "\r\n"-delimited "Name: Value" pairs (may be NULL).
++//   These headers are added to the HTTP upgrade request in order.
++//   Example: "User-Agent: MyApp\r\nAccept-Language: zh-CN\r\n"
++// Returns 0 on success, negative on error.
++CRONET_EXPORT int
++Cronet_WebSocket_Connect(Cronet_WebSocketPtr ws,
++                         const char* url,
++                         const char* sub_protocols,
++                         const char* origin,
++                         const char* extra_headers);
++
++// Send a message. Returns 0 on success, negative on error.
++CRONET_EXPORT int
++Cronet_WebSocket_Send(Cronet_WebSocketPtr ws,
++                      Cronet_WebSocket_MessageType type,
++                      const void* data, uint64_t len);
++
++// Initiate graceful close. |code| should be 1000-4999.
++// |reason| is UTF-8 (may be NULL, max 123 bytes).
++CRONET_EXPORT int
++Cronet_WebSocket_Close(Cronet_WebSocketPtr ws,
++                       uint16_t code, const char* reason);
++
++// Destroy the handle and free all resources.
++// Abruptly terminates if still connected.
++CRONET_EXPORT void
++Cronet_WebSocket_Destroy(Cronet_WebSocketPtr ws);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif  // COMPONENTS_CRONET_NATIVE_INCLUDE_CRONET_WEBSOCKET_C_H_
+diff --git a/components/cronet/native/include/headers.gni b/components/cronet/native/include/headers.gni
+--- a/components/cronet/native/include/headers.gni
++++ b/components/cronet/native/include/headers.gni
+@@ -2,4 +2,5 @@
+   "//components/cronet/native/generated/cronet.idl_c.h",
+   "//components/cronet/native/include/cronet_c.h",
+   "//components/cronet/native/include/cronet_export.h",
++  "//components/cronet/native/include/cronet_websocket_c.h",
+ ]
+diff --git a/net/features.gni b/net/features.gni
+--- a/net/features.gni
++++ b/net/features.gni
+@@ -14,7 +14,7 @@
+ 
+   # WebSockets and socket stream code are not used when: either, blink is not
+   # used; or, Cronet is being built.
+-  enable_websockets = use_blink && !is_cronet_build
++  enable_websockets = use_blink || is_cronet_build
+ 
+   # Enable Kerberos authentication. It is disabled by default on iOS, Fuchsia
+   # and Chromecast, at least for now. This feature needs configuration
+diff --git a/net/websockets/websocket_stream.cc b/net/websockets/websocket_stream.cc
+--- a/net/websockets/websocket_stream.cc
++++ b/net/websockets/websocket_stream.cc
+@@ -157,7 +157,7 @@
+         connect_delegate_.get(), requested_subprotocols, this);
+     url_request_->SetUserData(kWebSocketHandshakeUserDataKey,
+                               std::move(create_helper));
+-    url_request_->SetLoadFlags(LOAD_DISABLE_CACHE | LOAD_BYPASS_CACHE);
++    url_request_->SetLoadFlags(LOAD_DISABLE_CACHE);
+     connect_delegate_->OnCreateRequest(url_request_.get());
+   }
+ 
+diff --git a/components/cronet/cronet_url_request.h b/components/cronet/cronet_url_request.h
+--- a/components/cronet/cronet_url_request.h
++++ b/components/cronet/cronet_url_request.h
+@@ -273,6 +273,9 @@
+                                int net_error,
+                                const net::SSLInfo& ssl_info,
+                                bool fatal) override;
++    void OnAuthRequired(net::URLRequest* request,
++                        const net::AuthChallengeInfo& auth_info) override;
++    bool proxy_auth_attempted_ = false;
+     void OnResponseStarted(net::URLRequest* request, int net_error) override;
+     void OnReadCompleted(net::URLRequest* request, int bytes_read) override;
+ 
+diff --git a/components/cronet/cronet_url_request.cc b/components/cronet/cronet_url_request.cc
+--- a/components/cronet/cronet_url_request.cc
++++ b/components/cronet/cronet_url_request.cc
+@@ -13,6 +13,10 @@
+ #include "base/notreached.h"
+ #include "build/build_config.h"
+ #include "components/cronet/cronet_context.h"
++#include "components/cronet/cronet_proxy_delegate.h"
++#include "base/strings/utf_string_conversions.h"
++#include "net/http/http_auth.h"
++#include "net/base/auth.h"
+ #include "components/cronet/metrics_util.h"
+ #include "net/base/idempotency.h"
+ #include "net/base/io_buffer.h"
+@@ -242,6 +246,23 @@
+   DCHECK_CALLED_ON_VALID_THREAD(network_thread_checker_);
+   ReportError(request, net_error);
+   request->Cancel();
++}
++
++void CronetURLRequest::NetworkTasks::OnAuthRequired(
++    net::URLRequest* request, const net::AuthChallengeInfo& auth_info) {
++  auto* delegate = static_cast<CronetProxyDelegate*>(
++      request->context()->proxy_delegate());
++  std::string username, password;
++  if (auth_info.is_proxy && !proxy_auth_attempted_ && delegate &&
++      delegate->GetHttpProxyAuthCredentials(auth_info.challenger.host(),
++                                            auth_info.challenger.port(),
++                                            &username, &password)) {
++    proxy_auth_attempted_ = true;
++    request->SetAuth(net::AuthCredentials(base::UTF8ToUTF16(username),
++                                          base::UTF8ToUTF16(password)));
++  } else {
++    request->CancelAuth();
++  }
+ }
+ 
+ void CronetURLRequest::NetworkTasks::OnResponseStarted(net::URLRequest* request,

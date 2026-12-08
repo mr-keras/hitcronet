@@ -1,0 +1,3 @@
+target_os = "mac"
+use_lld = false
+# target_cpu and mac_sdk_path are supplied by build.py.

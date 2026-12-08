@@ -1,0 +1,4 @@
+include README.md
+recursive-include tests *.py *.c *.json
+recursive-include src/hitcronet/profiles *.json
+recursive-include native *.py *.md *.gn *.patch *.json *.txt

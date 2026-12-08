@@ -1,0 +1,20 @@
+{
+  "chromium_version": "145.0.7632.218",
+  "target": "macos-arm64",
+  "library": "/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/libcronet.145.0.7632.218.dylib",
+  "sha256": "6802adccab021c9e8920fd073decf7e16809adfdd991fbef9b56b4d8f91805ba",
+  "patch_sha256": "82e0454d4fc5a118ef1d05a9204a42d64281a1ff314c0ab9cfbe85e3cfc5c203",
+  "tests": {
+    "tests": 32,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "verification": {
+    "clean_patch_reproduction": "unified-patch-summary.json",
+    "native_tests": "32 passed, 0 skipped",
+    "full_regression": "121 passed, 0 skipped",
+    "sdist": "all build inputs included; extracted script and 6 safety tests passed",
+    "other_platforms": "Windows x64, Linux x64 and macOS x64 have configuration only; not built on this host"
+  }
+}

@@ -1,0 +1,4 @@
+........................................................................ [ 69%]
+...............................                                          [100%]
+- generated xml file: /Users/apple/Desktop/hitgithub/hitcronet/native/macos/verification/fingerprint-api-regression.xml -
+103 passed in 14.95s
