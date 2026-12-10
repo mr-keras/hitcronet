@@ -1,7 +1,7 @@
 {
   "date": "2026-12-11",
   "version": "0.1.2",
-  "published": false,
+  "published": true,
   "chromium_version": "145.0.7632.218",
   "patch_sha256": "40a4c9d845e9738a06bb44c8c4e76137722b69b4c19a591765fa901b5b1868fc",
   "files": 53,
@@ -36,5 +36,13 @@
         "skipped": 2
       }
     }
+  },
+  "publication": {
+    "pypi": "https://pypi.org/project/hitcronet/0.1.2/",
+    "github_tag": "v0.1.2",
+    "release_assets": 6,
+    "pypi_files": 3,
+    "artifact_hashes_verified": true,
+    "note": "打包时的记录为发布前快照；本字段在实际发布并校验后更新，已上传产物保持不变。"
   }
 }
