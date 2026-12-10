@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hitcronet" # 包名
 version = "0.1.0"
-description = "Python HTTP client backed by the Cronet C API, with synchronous and asyncio interfaces."
+description = "Python HTTP client backed by the Cronet C API, with bundled Chromium networking libraries."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -15,23 +15,34 @@ authors = [
 keywords = ["cronet", "tls", "fingerprint", "ja3", "ja4", "http", "crawler"]
 classifiers = [
   "Programming Language :: Python :: 3",          # 支持 Python 3
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "License :: OSI Approved :: MIT License",        # 采用 MIT 开源协议
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
   "Topic :: Internet :: WWW/HTTP",                 # 所属领域：互联网 / HTTP 协议
   "Topic :: Software Development :: Libraries :: Python Modules", # 属于 Python 开发库
 ]
 
 # 依赖库
 dependencies = [
-  # "requests>=2.28",
+  "requests[socks]>=2.32.3,<3",
 ] 
 
 [project.optional-dependencies]
  # pip install your-pkg[dev]命令会装上这些库
-dev = ["pytest", "build", "twine"]
+dev = ["pytest", "build", "twine", "hpack>=4,<5", "aioquic>=1.2,<2"]
 
 [project.urls]
-# Homepage = "https://github.com/you/your-pkg"
-# Issues = "https://github.com/you/your-pkg/issues"
+Homepage = "https://github.com/mr-keras/hitcronet"
+Repository = "https://github.com/mr-keras/hitcronet"
+Issues = "https://github.com/mr-keras/hitcronet/issues"
+Documentation = "https://github.com/mr-keras/hitcronet#readme"
 
 [project.scripts]
 # 可选：安装后生成命令行入口
@@ -39,7 +50,11 @@ dev = ["pytest", "build", "twine"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+namespaces = false
+
+[tool.setuptools]
+include-package-data = true
 
 [tool.setuptools.package-data]
-hitcronet = ["*.so", "*.dll", "*.dylib"]
-"hitcronet.profiles" = ["*.json"]
+hitcronet = ["*.so", "*.dll", "*.dylib", "_lib/*/*.so", "_lib/*/*.dll", "_lib/*/*.dylib", "_lib/*/*.json", "*.txt"]
+"hitcronet.profiles" = ["*.json", "THIRD_PARTY_NOTICES.txt"]

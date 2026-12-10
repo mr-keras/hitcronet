@@ -13,6 +13,28 @@ import pytest
 from hitcronet import AsyncClient, Client, RequestTimeout, HTTPError, requests
 
 
+def test_query_and_async_convenience(real_library, http_server):
+    from hitcronet import async_get, async_post
+
+    with Client(real_library, base_url=http_server) as client:
+        response = client.get("ok?existing=1", params={"tag": ["a b", "中文"]})
+        assert response.status_code == 200
+        assert response.url.endswith("/ok?existing=1&tag=a+b&tag=%E4%B8%AD%E6%96%87")
+
+    async def run():
+        response = await async_get(http_server + "/ok", library_path=real_library)
+        assert response.json() == {"hello": "world"}
+        async with await async_post(http_server + "/upload", library_path=real_library,
+                                   data=b"line one\nline two", stream=True) as response:
+            lines = [line async for line in response.aiter_lines(1, decode_unicode=True)]
+            assert len(lines) == 1
+            assert json.loads(lines[0])["method"] == "POST"
+        async with await async_get(http_server + "/large", library_path=real_library,
+                                  stream=True) as response:
+            pass
+    asyncio.run(run(), debug=True)
+
+
 @pytest.fixture
 def http_server():
     class Handler(BaseHTTPRequestHandler):
@@ -46,6 +68,9 @@ def http_server():
             if status == 302:
                 self.send_header("Location", "/ok")
             self.end_headers()
+            if self.path == "/slow-body":
+                self.wfile.flush()
+                time.sleep(0.3)
             try:
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
@@ -82,6 +107,17 @@ def http_server():
     server.shutdown()
     server.server_close()
     thread.join()
+
+
+@pytest.mark.parametrize('stream', [False, True])
+def test_real_requests_read_timeout(real_library, http_server, stream):
+    with requests.Session(real_library) as session:
+        session.trust_env = False
+        with pytest.raises(requests.Timeout):
+            with session.get(http_server + '/slow-body', stream=stream,
+                             timeout=(1, 0.05)) as response:
+                response.content
+        assert session.get(http_server + '/ok', timeout=(1, 1)).json() == {'hello': 'world'}
 
 
 def test_real_cronet(real_library, http_server):
@@ -190,3 +226,51 @@ def test_real_cross_host_redirect_strips_credentials(real_library, http_server):
         response = client.get(http_server + "/cross-redirect", cookies={"temporary": "secret"})
         assert response.json()["cookie"] == ""
         assert response.json()["authorization"] == ""
+
+
+@pytest.fixture
+def compatibility_server():
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            authorization = self.headers.get("Authorization", "")
+            if self.path == "/digest" and not authorization.startswith("Digest "):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Digest realm="test", nonce="abc", qop="auth"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = json.dumps(dict(self.headers)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            if self.path == "/set":
+                self.send_header("Set-Cookie", "persisted=yes; Path=/")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def test_requests_auth_cookies_and_fallback(real_library, compatibility_server):
+    from requests.auth import HTTPDigestAuth
+    with requests.Session(real_library, proxy="DIRECT") as session:
+        result = session.get(compatibility_server + "/digest", auth=HTTPDigestAuth("user", "password"))
+        assert result.json()["Authorization"].startswith("Digest ")
+        assert [r.status_code for r in result.history] == [401]
+        result = session.get(compatibility_server + "/basic", auth=("user", "password"))
+        assert result.json()["Authorization"] == "Basic dXNlcjpwYXNzd29yZA=="
+        session.get(compatibility_server + "/set")
+        assert "persisted=yes" in session.get(compatibility_server + "/echo").json()["Cookie"]
+        session.cookies.clear()
+        assert "Cookie" not in session.get(compatibility_server + "/echo").json()
+        result = session.get(compatibility_server + "/echo", timeout=(2, 3))
+        assert result.status_code == 200
+        assert isinstance(result, requests.Response)

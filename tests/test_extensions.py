@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from hitcronet import AsyncClient, Client, ClientHello, JA4Fingerprint, RequestError, TLSConfig, WebSocketClosed, requests
+from hitcronet import AsyncClient, Client, ClientHello, JA4Fingerprint, RequestError, TLSConfig, WebSocketClosed, available_profiles, requests
 
 
 FINGERPRINT_SAMPLE = json.loads(Path(__file__).with_name('fixtures').joinpath('chrome158-fingerprint.json').read_text())
@@ -280,7 +280,9 @@ class SocksHandler(socketserver.StreamRequestHandler):
         self.wfile.write(b'\x01\x00')
         version, command, _, kind = read_exact(self.rfile, 4)
         assert version == 5 and command == 1
-        read_exact(self.rfile, 4 if kind == 1 else 16 if kind == 4 else read_exact(self.rfile, 1)[0])
+        target = read_exact(self.rfile, 4 if kind == 1 else 16 if kind == 4 else read_exact(self.rfile, 1)[0])
+        if hasattr(self.server, 'targets'):
+            self.server.targets.append((kind, target))
         read_exact(self.rfile, 2)
         self.wfile.write(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x50')
         while self.rfile.readline() != b'\r\n':
@@ -420,3 +422,79 @@ def test_profile_user_agent_override(extended_library, secure_server):
     response = requests.get(f'https://localhost:{secure_server}/', library_path=extended_library,
                             profile='chrome158', user_agent='custom-client', proxy='DIRECT', verify=False)
     assert response.json()['User-Agent'] == 'custom-client'
+
+
+@pytest.mark.parametrize('api', ['client', 'requests'])
+def test_native_socks5h_remote_dns(extended_library, api):
+    with running(SocksServer(('127.0.0.1', 0), SocksHandler)) as proxy:
+        proxy.targets = []
+        url = f'socks5h://user:p%40ss%3Aword@127.0.0.1:{proxy.server_address[1]}'
+        if api == 'client':
+            with Client(extended_library, proxy=url, timeout=3) as client:
+                result = client.get('http://unresolvable.hitcronet.invalid/').json()
+        else:
+            with requests.Session(extended_library, proxy=url, fingerprint=FINGERPRINT_SAMPLE) as session:
+                result = session.get('http://unresolvable.hitcronet.invalid/', timeout=3).json()
+                assert session._cronet_adapter._clients
+        assert result == {'via': 'socks5-auth'}
+        assert proxy.targets == [(3, b'unresolvable.hitcronet.invalid')]
+
+
+def test_extended_tls_options_on_wire(extended_library):
+    hellos = []
+    class HelloHandler(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(3)
+            records, handshake = b'', b''
+            while len(handshake) < 4 or len(handshake) < 4 + int.from_bytes(handshake[1:4], 'big'):
+                header = read_exact(self.rfile, 5)
+                payload = read_exact(self.rfile, int.from_bytes(header[3:5], 'big'))
+                records += header + payload
+                handshake += payload
+            hellos.append(ClientHello.from_bytes(records))
+    sample = dict(FINGERPRINT_SAMPLE, key_shares=[29, 23], trust_anchors=['010203', 'abcd'],
+                  grease_signature_algorithms=True)
+    tls = TLSConfig.from_fingerprint(sample)
+    with running(SocksServer(('127.0.0.1', 0), HelloHandler)) as server:
+        with Client(extended_library, tls=tls, proxy='DIRECT', timeout=3) as client:
+            with pytest.raises(RequestError):
+                client.get(f'https://localhost:{server.server_address[1]}/')
+    assert hellos
+    for hello in hellos:
+        extensions = dict(hello.extension_data)
+        assert extensions[51764] == b'\x00\x07\x03\x01\x02\x03\x02\xab\xcd'
+        shares = extensions[51][2:]
+        ids = []
+        while shares:
+            group, length = struct.unpack('!HH', shares[:4])
+            if group & 0x0f0f != 0x0a0a:
+                ids.append(group)
+            shares = shares[4 + length:]
+        assert ids == [29, 23]
+        first_sig = int.from_bytes(extensions[13][2:4], 'big')
+        assert first_sig & 0x0f0f == 0x0a0a
+
+
+@pytest.mark.parametrize('profile', available_profiles())
+def test_additional_profiles_on_wire(extended_library, profile):
+    from hitcronet import get_profile
+    sample = get_profile(profile)
+    captured = []
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(3)
+            records, handshake = b'', b''
+            while len(handshake) < 4 or len(handshake) < 4 + int.from_bytes(handshake[1:4], 'big'):
+                header = read_exact(self.rfile, 5)
+                payload = read_exact(self.rfile, int.from_bytes(header[3:5], 'big'))
+                records += header + payload
+                handshake += payload
+            captured.append(ClientHello.from_bytes(records))
+    with running(SocksServer(('127.0.0.1', 0), Handler)) as server:
+        with Client(extended_library, proxy='DIRECT', profile=profile, timeout=3) as client:
+            with pytest.raises(RequestError):
+                client.get(f'https://localhost:{server.server_address[1]}/')
+    assert captured
+    for hello in captured:
+        assert hello.ja3.text == sample['ja3_text']
+        assert hello.ja4.raw_original == sample['ja4_ro']

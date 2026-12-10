@@ -22,7 +22,9 @@ ninja -C out/Cronet-mac-arm64 cronet -j 6
 
 该记录不是完整的 Chromium 源码和依赖下载教程。补丁面向上述版本；后续版本需检查是否已修复。
 
-## 本机产物与使用
+## 本机产物与构建验证
+
+本节记录构建目录中的库如何用于维护者验证。普通用户应从 PyPI 安装平台 wheel；wheel 已经把验证过的库放入包内，不需要执行下面的环境变量配置。
 
 本次生成的 arm64 动态库约 30 MB，位于：
 
@@ -36,7 +38,7 @@ ninja -C out/Cronet-mac-arm64 cronet -j 6
 export HITCRONET_LIBRARY=/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/libcronet.145.0.7632.218.dylib
 ```
 
-随后可使用 `Client()` 或 `AsyncClient()`。动态库保留在 Chromium 构建目录中，未加入 Python 包。
+随后可使用 `Client()` 或 `AsyncClient()`。这是本地源码构建验证路径；发布到 PyPI 时会把通过验证的库复制到 `src/hitcronet/_lib/macos-arm64/`，由 wheel 自动安装。
 
 ## 验证结果
 
@@ -108,3 +110,14 @@ TLS ClientHello 检查确认所配置的 TLS 1.2 密码套件顺序、X25519/P-2
 ```sh
 HITCRONET_TEST_LIBRARY=/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/libcronet.145.0.7632.218.dylib PYTHONPATH=src python3 -m pytest -q
 ```
+
+
+## HTTP/3 复测（2026-12-09）
+
+使用项目内 macOS arm64 动态库，`Client(proxy="DIRECT", enable_quic=True, timeout=8)`，同一 Engine 对 Google、cloudflare-quic.com 和 curl.se 分别请求 3 次，没有配置 TLS/HTTP2 指纹。7 次响应使用 `h2`，2 次请求失败（超时和连接关闭）。Google 与 curl.se 返回 `Alt-Svc: h3`。NetLog 记录 10 个 QUIC 发包、0 个 QUIC 收包，两次会话因约 4 秒无网络活动超时关闭。`DIRECT` 只绕过 Cronet 的显式代理，不排除系统 TUN 或上游网络影响。
+
+随后用 aioquic 临时启动本机 IPv4 HTTP/3 服务（UDP 18443），并用同端口 HTTPS 的 Alt-Svc 提供发现入口。QUIC 已到达证书验证阶段，但自签名证书被 `ERR_QUIC_CERT_ROOT_NOT_KNOWN` 拒绝；`verify=False` 没有放行这一 QUIC 校验。后续 200 响应来自 TCP 回退，不能算 HTTP/3 成功。测试未修改系统证书信任或代理设置，临时服务已关闭。
+
+目前 HTTP/3 仍未验证成功。公网需要排查 UDP 回包路径；本地成功验证还需要可信证书或另行实现并验证 QUIC 的证书配置。本机 curl 未编译 HTTP/3 支持，不能作为独立 HTTP/3 对照客户端。
+
+记录见 [公网结果](verification/http3-20261209-results.json)、[公网摘要](verification/http3-20261209-summary.json)、[公网 NetLog](verification/http3-20261209-netlog.json) 与 [本地摘要](verification/http3-local-20261209-summary.json)。

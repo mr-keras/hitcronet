@@ -1,4 +1,8 @@
 include README.md
+include README_EN.md
+include CHANGELOG.md
+recursive-include docs *.md
 recursive-include tests *.py *.c *.json
 recursive-include src/hitcronet/profiles *.json
+recursive-include src/hitcronet/_lib *.so *.dll *.dylib
 recursive-include native *.py *.md *.gn *.patch *.json *.txt

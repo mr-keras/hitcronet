@@ -43,6 +43,9 @@ def _quote(value):
 def encode_body(data=None, json=None, files=None):
     if json is not None and (data is not None or files is not None):
         raise ValueError("json cannot be combined with data or files")
+    # Internal pre-encoded uploads preserve PreparedRequest headers verbatim.
+    if isinstance(data, Body) and files is None and json is None:
+        return data, None
     if files is not None:
         boundary = uuid.uuid4().hex
         source = tempfile.SpooledTemporaryFile(max_size=1024 * 1024)

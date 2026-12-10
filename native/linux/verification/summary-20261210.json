@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-10",
+  "target": "linux-x64",
+  "distribution": "Ubuntu 24.04.5 LTS",
+  "python": "3.12.3",
+  "host": "macOS arm64 / Docker Desktop / Rosetta linux/amd64 emulation",
+  "base_image": "ubuntu:24.04",
+  "base_image_id": "sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391",
+  "library": "src/hitcronet/_lib/linux-x64/libcronet.145.0.7632.218.so",
+  "library_sha256": "df5d9e275f234c083db50fdb17ec2addfb7e34cd3a6f8d3865445cefed601969",
+  "git_head": "028e7b5663b10149f7c68b7e483b1104fb1249be",
+  "source": "current local working tree, including uncommitted changes",
+  "command": "python -m pytest -q -ra -p no:cacheprovider --ignore=tests/test_11.py --junitxml=/reports/full-regression-20261210.xml",
+  "tests": 199,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "seconds": 49.169,
+  "browserleaks": {
+    "command": "python tests/test_11.py",
+    "exit_code": 0,
+    "response_json_valid": true
+  },
+  "limits": [
+    "Linux arm64 not tested",
+    "No native x64 hardware run",
+    "No manylinux baseline or wheel portability verification"
+  ]
+}

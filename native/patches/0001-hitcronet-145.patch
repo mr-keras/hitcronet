@@ -42,7 +42,7 @@ diff --git a/components/cronet/cronet_context.cc b/components/cronet/cronet_cont
  #include "components/cronet/url_request_context_config.h"
  #include "net/base/completion_once_callback.h"
  #include "net/base/ip_address.h"
-@@ -473,6 +477,40 @@
+@@ -473,6 +477,42 @@
    context_builder->set_enable_brotli(context_config_->enable_brotli);
    context_builder->set_enable_zstd(base::FeatureList::IsEnabled(kEnableZstd));
    context_builder->set_enable_shared_dictionary(context_config_->enable_brotli);
@@ -73,12 +73,14 @@ diff --git a/components/cronet/cronet_context.cc b/components/cronet/cronet_cont
 +
 +  if (!cipher_suite_ids.empty() || !named_groups.empty() ||
 +      !context_config_->custom_tls_extensions.empty() ||
-+      !context_config_->hitcronet_tls_profile.empty()) {
++      !context_config_->hitcronet_tls_profile.empty() ||
++      !context_config_->hitcronet_http2_profile.empty()) {
 +    context_builder->set_ssl_config_service(
 +        std::make_unique<CronetSSLConfigService>(
 +            std::move(cipher_suite_ids), std::move(named_groups),
 +            permute_extensions, alps_use_new_codepoint,
-+            context_config_->hitcronet_tls_profile));
++            context_config_->hitcronet_tls_profile,
++            context_config_->hitcronet_http2_profile));
 +  }
  }
  
@@ -266,7 +268,7 @@ diff --git a/components/cronet/cronet_ssl_config_service.cc b/components/cronet/
 new file mode 100644
 --- /dev/null
 +++ b/components/cronet/cronet_ssl_config_service.cc
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,169 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -356,7 +358,19 @@ new file mode 100644
 +    std::vector<net::SSLNamedGroupInfo> custom_named_groups,
 +    bool permute_extensions,
 +    std::optional<bool> alps_use_new_codepoint,
-+    const base::Value::Dict& profile) {
++    const base::Value::Dict& profile, const base::Value::Dict& http2) {
++  if (const auto* settings = http2.FindList("settings")) {
++    for (const auto& item : *settings) {
++      const auto& pair = item.GetList();
++      config_.hitcronet_http2_settings.emplace_back(pair[0].GetInt(),
++          static_cast<uint32_t>(pair[1].GetDouble()));
++    }
++  }
++  if (auto window = http2.FindInt("window_update"))
++    config_.hitcronet_http2_window_update = *window;
++  if (const auto* order = http2.FindString("pseudo_header_order"))
++    config_.hitcronet_http2_pseudo_order = *order;
++  config_.hitcronet_http2_header_priority = http2.FindBool("header_priority").value_or(true);
 +  if (!custom_cipher_suite_ids.empty()) {
 +    // Use custom cipher suite order (exact order as specified)
 +    config_.custom_cipher_suite_order = custom_cipher_suite_ids;
@@ -384,11 +398,17 @@ new file mode 100644
 +    ids("extensions", &config_.hitcronet_extension_ids);
 +    ids("signature_algorithms", &config_.hitcronet_signature_ids);
 +    ids("groups", &config_.hitcronet_group_ids);
++    std::vector<uint16_t> key_shares;
++    ids("key_shares", &key_shares);
++    if (const auto* anchors = profile.FindList("trust_anchors"))
++      for (const auto& value : *anchors) config_.hitcronet_trust_anchors.push_back(value.GetInt());
++    config_.hitcronet_grease_signature_algorithms =
++        profile.FindBool("grease_signature_algorithms").value_or(false);
 +    config_.hitcronet_max_version = profile.FindInt("max_version").value_or(0x0304);
 +    config_.supported_named_groups.clear();
 +    for (size_t i = 0; i < config_.hitcronet_group_ids.size(); ++i) {
 +      config_.supported_named_groups.push_back(
-+          {.group_id = config_.hitcronet_group_ids[i], .send_key_share = i == 0});
++          {.group_id = config_.hitcronet_group_ids[i], .send_key_share = key_shares.empty() ? i == 0 : std::ranges::find(key_shares, config_.hitcronet_group_ids[i]) != key_shares.end()});
 +    }
 +    const auto* alpn = profile.FindList("alpn");
 +    if (alpn) {
@@ -422,7 +442,7 @@ diff --git a/components/cronet/cronet_ssl_config_service.h b/components/cronet/c
 new file mode 100644
 --- /dev/null
 +++ b/components/cronet/cronet_ssl_config_service.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,44 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -447,7 +467,8 @@ new file mode 100644
 +      std::vector<net::SSLNamedGroupInfo> custom_named_groups = {},
 +      bool permute_extensions = true,
 +      std::optional<bool> alps_use_new_codepoint = std::nullopt,
-+      const base::Value::Dict& profile = base::Value::Dict());
++      const base::Value::Dict& profile = base::Value::Dict(),
++      const base::Value::Dict& http2 = base::Value::Dict());
 +
 +  CronetSSLConfigService(const CronetSSLConfigService&) = delete;
 +  CronetSSLConfigService& operator=(const CronetSSLConfigService&) = delete;
@@ -1204,7 +1225,16 @@ new file mode 100644
 diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engine.cc
 --- a/components/cronet/native/engine.cc
 +++ b/components/cronet/native/engine.cc
-@@ -14,24 +14,70 @@
+@@ -6,6 +6,8 @@
+ 
+ #include <unordered_set>
+ #include <utility>
++#include <set>
++#include <cmath>
+ 
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
+@@ -14,24 +16,72 @@
  #include "base/logging.h"
  #include "base/memory/raw_ptr.h"
  #include "base/no_destructor.h"
@@ -1245,6 +1275,8 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
 +  InsecureCertVerifier() = default;
 +  ~InsecureCertVerifier() override = default;
 +
++  bool IsVerificationDisabled() const override { return true; }
++
 +  int Verify(const RequestParams& params,
 +             net::CertVerifyResult* verify_result,
 +             net::CompletionOnceCallback callback,
@@ -1275,7 +1307,7 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
  
  class SharedEngineState {
   public:
-@@ -143,11 +189,13 @@
+@@ -143,11 +193,13 @@
    void OnBeforeTunnelRequest(
        int chain_id,
        net::ProxyDelegate::OnBeforeTunnelRequestCallback callback) override {
@@ -1289,7 +1321,7 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
      NOTREACHED();
    }
  
-@@ -278,6 +326,39 @@
+@@ -278,6 +330,80 @@
    context_config_builder.storage_path = params->storage_path;
    context_config_builder.accept_language = params->accept_language;
    context_config_builder.user_agent = params->user_agent;
@@ -1297,6 +1329,36 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
 +    auto options = base::JSONReader::Read(params->experimental_options,
 +                                          base::JSON_PARSE_CHROMIUM_EXTENSIONS);
 +    if (options && options->is_dict()) {
++      if (const auto* http2 = options->GetDict().Find("hitcronet_http2_profile")) {
++        if (!http2->is_dict()) return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++        const auto& profile = http2->GetDict();
++        const auto* settings = profile.FindList("settings");
++        if (!settings || settings->empty() || settings->size() > 32)
++          return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++        std::set<int> ids;
++        for (const auto& item : *settings) {
++          const auto* pair = item.GetIfList();
++          if (!pair || pair->size() != 2 || !(*pair)[0].is_int() ||
++              (*pair)[0].GetInt() < 1 || (*pair)[0].GetInt() > 65535 ||
++              !ids.insert((*pair)[0].GetInt()).second ||
++              (!(*pair)[1].is_int() && !(*pair)[1].is_double()))
++            return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++          double value = (*pair)[1].GetDouble();
++          if (!std::isfinite(value) || value < 0 || value > 4294967295.0 || std::floor(value) != value)
++            return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++          int id = (*pair)[0].GetInt();
++          if ((id == 2 && value != 0) || (id == 4 && value > 2147483647.0) ||
++              (id == 5 && (value < 16384 || value > 16777215)))
++            return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++        }
++        auto window = profile.FindInt("window_update");
++        const auto* order = profile.FindString("pseudo_header_order");
++        if (!window || *window < 0 || *window > 2147418112 || !order ||
++            order->size() != 4 || order->find('m') == std::string::npos ||
++            order->find('a') == std::string::npos || order->find('s') == std::string::npos ||
++            order->find('p') == std::string::npos)
++          return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++      }
 +      const auto* value = options->GetDict().Find("hitcronet_tls_profile");
 +      if (value) {
 +        if (!value->is_dict())
@@ -1311,6 +1373,17 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
 +              return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
 +          }
 +        }
++        for (const char* key : {"key_shares", "trust_anchors"}) {
++          if (const auto* option = profile.Find(key)) {
++            const auto* list = option->GetIfList();
++            if (!list || list->size() > 65535) return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++            for (const auto& id : *list)
++              if (!id.is_int() || id.GetInt() < 0 || id.GetInt() > (std::string_view(key) == "trust_anchors" ? 255 : 65535))
++                return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
++          }
++        }
++        if (const auto* grease = profile.Find("grease_signature_algorithms"); grease && !grease->is_bool())
++          return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT);
 +        const auto version = profile.FindInt("max_version");
 +        const auto* alpn = profile.FindList("alpn");
 +        if (!version || (*version != 0x0303 && *version != 0x0304) || !alpn)
@@ -1329,7 +1402,7 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
    context_config_builder.experimental_options = params->experimental_options;
    context_config_builder.bypass_public_key_pinning_for_local_trust_anchors =
        params->enable_public_key_pinning_bypass_for_local_trust_anchors;
-@@ -286,8 +367,50 @@
+@@ -286,8 +412,50 @@
          params->network_thread_priority;
    }
  
@@ -1349,13 +1422,13 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
 +        proxy->set_scheme(cronet::proto::HTTP);
 +      else if (url.SchemeIs("https"))
 +        proxy->set_scheme(cronet::proto::HTTPS);
-+      else if (url.SchemeIs("socks5"))
++      else if ((url.SchemeIs("socks5") || url.SchemeIs("socks5h")))
 +        proxy->set_scheme(cronet::proto::SOCKS5);
 +      else
 +        return CheckResult(Cronet_RESULT_ILLEGAL_ARGUMENT_INVALID_HOSTNAME);
 +      proxy->set_host(url.HostNoBrackets());
 +      proxy->set_port(url.has_port() ? url.IntPort() :
-+                     url.SchemeIs("socks5") ? 1080 :
++                     (url.SchemeIs("socks5") || url.SchemeIs("socks5h")) ? 1080 :
 +                     url.SchemeIs("https") ? 443 : 80);
 +      if (url.has_username()) {
 +        proxy->set_username(base::UnescapeURLComponent(
@@ -1382,11 +1455,11 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
    std::unique_ptr<URLRequestContextConfig> config =
        context_config_builder.Build();
  
-@@ -490,6 +613,8 @@
+@@ -490,6 +658,8 @@
  
  }  // namespace cronet
  
-+extern "C" CRONET_EXPORT int Cronet_HitcronetFingerprintVersion() { return 1; }
++extern "C" CRONET_EXPORT int Cronet_HitcronetFingerprintVersion() { return 2; }
 +
  CRONET_EXPORT Cronet_EnginePtr Cronet_Engine_Create() {
    return new cronet::Cronet_EngineImpl();
@@ -1877,10 +1950,24 @@ new file mode 100644
 diff --git a/components/cronet/url_request_context_config.cc b/components/cronet/url_request_context_config.cc
 --- a/components/cronet/url_request_context_config.cc
 +++ b/components/cronet/url_request_context_config.cc
-@@ -765,9 +765,53 @@
+@@ -765,9 +765,67 @@
          continue;
        }
        session_params->spdy_go_away_on_ip_change = iter->second.GetBool();
++    } else if (iter->first == "hitcronet_http2_profile") {
++      if (iter->second.is_dict()) {
++        hitcronet_http2_profile = iter->second.GetDict().Clone();
++        const auto* settings = hitcronet_http2_profile.FindList("settings");
++        if (settings) {
++          for (const auto& item : *settings) {
++            const auto& pair = item.GetList();
++            session_params->http2_settings[static_cast<spdy::SpdySettingsId>(pair[0].GetInt())] =
++                static_cast<uint32_t>(pair[1].GetDouble());
++          }
++        }
++        if (auto window = hitcronet_http2_profile.FindInt("window_update"))
++          session_params->spdy_session_max_recv_window_size = 65535 + *window;
++      }
 +    } else if (iter->first == "hitcronet_tls_profile") {
 +      if (iter->second.is_dict()) {
 +        hitcronet_tls_profile = iter->second.GetDict().Clone();
@@ -1933,7 +2020,7 @@ diff --git a/components/cronet/url_request_context_config.cc b/components/cronet
        effective_experimental_options.Remove(iter->first);
      }
    }
-@@ -918,7 +962,7 @@
+@@ -918,7 +976,7 @@
        experimental_options, std::move(mock_cert_verifier),
        enable_network_quality_estimator,
        bypass_public_key_pinning_for_local_trust_anchors,
@@ -1945,7 +2032,7 @@ diff --git a/components/cronet/url_request_context_config.cc b/components/cronet
 diff --git a/components/cronet/url_request_context_config.h b/components/cronet/url_request_context_config.h
 --- a/components/cronet/url_request_context_config.h
 +++ b/components/cronet/url_request_context_config.h
-@@ -179,6 +179,21 @@
+@@ -179,6 +179,22 @@
    base::TimeDelta heartbeat_interval;
  
    const std::optional<cronet::proto::ProxyOptions> proxy_options;
@@ -1964,10 +2051,11 @@ diff --git a/components/cronet/url_request_context_config.h b/components/cronet/
 +  // - "application_settings"
 +  std::vector<std::string> custom_tls_extensions;
 +  base::Value::Dict hitcronet_tls_profile;
++  base::Value::Dict hitcronet_http2_profile;
  
    static bool ExperimentalOptionsParsingIsAllowedToFail() {
      return DCHECK_IS_ON();
-@@ -329,6 +344,9 @@
+@@ -329,6 +345,9 @@
    // On Android, corresponds to android.os.Process.setThreadPriority() values.
    // Do not specify for other targets.
    std::optional<int> network_thread_priority;
@@ -2495,26 +2583,84 @@ diff --git a/net/socket/ssl_client_socket_impl.cc b/net/socket/ssl_client_socket
          SerializeNextProtos(ssl_config_.alpn_protos);
      SSL_set_alpn_protos(ssl_.get(), wire_protos.data(), wire_protos.size());
  
-@@ -844,7 +874,14 @@
+@@ -844,7 +874,17 @@
      }
    }
  
 -  SSL_set_permute_extensions(ssl_.get(), 1);
++  SSL_set_hitcronet_grease_sigalgs(ssl_.get(),
++      hit_profile.hitcronet_grease_signature_algorithms ? 1 : 0);
 +  SSL_set_permute_extensions(
 +      ssl_.get(), context_->config().permute_extensions ? 1 : 0);
 +
 +  if (hit_profile.hitcronet_profile &&
 +      std::ranges::find(hit_profile.hitcronet_extension_ids, 51764) !=
 +          hit_profile.hitcronet_extension_ids.end() &&
-+      !SSL_set1_requested_trust_anchors(ssl_.get(), nullptr, 0))
++      !SSL_set1_requested_trust_anchors(ssl_.get(), hit_profile.hitcronet_trust_anchors.data(),
++                                      hit_profile.hitcronet_trust_anchors.size()))
 +    return ERR_INVALID_ARGUMENT;
  
    // Configure BoringSSL to send Trust Anchor IDs, if provided.
    if (ssl_config_.trust_anchor_ids.has_value() &&
+diff --git a/net/spdy/spdy_session.cc b/net/spdy/spdy_session.cc
+--- a/net/spdy/spdy_session.cc
++++ b/net/spdy/spdy_session.cc
+@@ -1071,7 +1071,21 @@
+   spdy::SpdyPriority spdy_priority =
+       ConvertRequestPriorityToSpdyPriority(priority);
+ 
+-  bool has_priority = true;
++  auto profile = ssl_config_service_ ? ssl_config_service_->GetSSLContextConfig() : SSLContextConfig();
++  if (!profile.hitcronet_http2_pseudo_order.empty()) {
++    quiche::HttpHeaderBlock ordered;
++    for (char code : profile.hitcronet_http2_pseudo_order) {
++      std::string name = code == 'm' ? ":method" : code == 'a' ? ":authority" :
++                         code == 's' ? ":scheme" : ":path";
++      auto header = block.find(name);
++      if (header != block.end()) ordered[name] = header->second;
++    }
++    for (const auto& header : block) {
++      if (!ordered.contains(header.first)) ordered[header.first] = header.second;
++    }
++    block = std::move(ordered);
++  }
++  bool has_priority = profile.hitcronet_http2_header_priority;
+   int weight = 0;
+   spdy::SpdyStreamId parent_stream_id = 0;
+   bool exclusive = false;
+@@ -2220,6 +2234,28 @@
+   });
+   std::unique_ptr<spdy::SpdySerializedFrame> settings_frame(
+       buffered_spdy_framer_->CreateSettings(settings_map));
++
++  auto profile = ssl_config_service_ ? ssl_config_service_->GetSSLContextConfig() : SSLContextConfig();
++  if (!profile.hitcronet_http2_settings.empty()) {
++    // Serialize in caller order; SettingsMap sorts by identifier.
++    size_t payload_size = profile.hitcronet_http2_settings.size() * 6;
++    auto bytes = std::make_unique<char[]>(9 + payload_size);
++    auto put = [&](size_t offset, uint32_t value, size_t count) {
++      for (size_t i = 0; i < count; ++i)
++        UNSAFE_TODO(bytes[offset + i]) = static_cast<char>(value >> (8 * (count - i - 1)));
++    };
++    put(0, payload_size, 3);
++    put(3, 4, 1);  // SETTINGS
++    put(4, 0, 1);
++    put(5, 0, 4);
++    size_t offset = 9;
++    for (const auto& [id, value] : profile.hitcronet_http2_settings) {
++      put(offset, id, 2);
++      put(offset + 2, value, 4);
++      offset += 6;
++    }
++    settings_frame = std::make_unique<spdy::SpdySerializedFrame>(std::move(bytes), 9 + payload_size);
++  }
+ 
+   // Prepare initial WINDOW_UPDATE frame.
+   // Make sure |session_max_recv_window_size_ - session_recv_window_size_|
 diff --git a/net/ssl/ssl_config_service.h b/net/ssl/ssl_config_service.h
 --- a/net/ssl/ssl_config_service.h
 +++ b/net/ssl/ssl_config_service.h
-@@ -87,10 +87,36 @@
+@@ -87,10 +87,42 @@
    // TLS 1.3 to prefer AES-256-GCM over AES-128-GCM over ChaCha20-Poly1305.
    bool tls13_cipher_prefer_aes_256 = false;
  
@@ -2527,6 +2673,10 @@ diff --git a/net/ssl/ssl_config_service.h b/net/ssl/ssl_config_service.h
 +  bool use_custom_cipher_order = false;
 +
 +  // Validated hitcronet profile, applied per SSL object (never process-global).
++  std::vector<std::pair<uint16_t, uint32_t>> hitcronet_http2_settings;
++  std::optional<uint32_t> hitcronet_http2_window_update;
++  std::string hitcronet_http2_pseudo_order;
++  bool hitcronet_http2_header_priority = true;
 +  bool hitcronet_profile = false;
 +  std::vector<uint16_t> hitcronet_cipher_ids;
 +  std::vector<uint16_t> hitcronet_extension_ids;
@@ -2534,6 +2684,8 @@ diff --git a/net/ssl/ssl_config_service.h b/net/ssl/ssl_config_service.h
 +  std::vector<uint16_t> hitcronet_group_ids;
 +  std::vector<uint8_t> hitcronet_alpn;
 +  uint16_t hitcronet_max_version = 0x0304;
++  std::vector<uint8_t> hitcronet_trust_anchors;
++  bool hitcronet_grease_signature_algorithms = false;
 +
    // Ordered list of NamedGroups that are supported, used to configure
    // supported_groups and key_share. Set to `kDefaultSSLSupportedGroups` by
@@ -2566,7 +2718,7 @@ diff --git a/net/websockets/websocket_stream.cc b/net/websockets/websocket_strea
 diff --git a/third_party/boringssl/src/include/openssl/ssl.h b/third_party/boringssl/src/include/openssl/ssl.h
 --- a/third_party/boringssl/src/include/openssl/ssl.h
 +++ b/third_party/boringssl/src/include/openssl/ssl.h
-@@ -5277,6 +5277,14 @@
+@@ -5277,6 +5277,15 @@
  // SSL_set_permute_extensions configures whether sockets on |ssl| should
  // permute extensions. For now, this is only implemented for the ClientHello.
  OPENSSL_EXPORT void SSL_set_permute_extensions(SSL *ssl, int enabled);
@@ -2574,6 +2726,7 @@ diff --git a/third_party/boringssl/src/include/openssl/ssl.h b/third_party/borin
 +// hitcronet: configure an exact initial TCP ClientHello profile. IDs are in
 +// host order. Supported native extensions only; does not add cryptographic
 +// implementations for signature schemes which this BoringSSL cannot verify.
++OPENSSL_EXPORT void SSL_set_hitcronet_grease_sigalgs(SSL *ssl, int enabled);
 +OPENSSL_EXPORT int SSL_set_hitcronet_profile(
 +    SSL *ssl, const uint16_t *ciphers, size_t num_ciphers,
 +    const uint16_t *extensions, size_t num_extensions,
@@ -2593,11 +2746,13 @@ diff --git a/third_party/boringssl/src/ssl/extensions.cc b/third_party/boringssl
    if (hs->config->verify_sigalgs.empty()) {
      return Span<const uint16_t>(kVerifySignatureAlgorithms);
    }
-@@ -335,6 +337,12 @@
+@@ -335,6 +337,14 @@
  }
  
  bool tls12_add_verify_sigalgs(const SSL_HANDSHAKE *hs, CBB *out) {
 +  if (!hs->ssl->server && !hs->config->hitcronet_signature_algorithms.empty()) {
++    if (hs->config->hitcronet_grease_sigalgs &&
++        !CBB_add_u16(out, ssl_get_grease_value(hs, ssl_grease_version))) return false;
 +    for (uint16_t sigalg : hs->config->hitcronet_signature_algorithms) {
 +      if (!CBB_add_u16(out, sigalg)) return false;
 +    }
@@ -2606,7 +2761,7 @@ diff --git a/third_party/boringssl/src/ssl/extensions.cc b/third_party/boringssl
    for (uint16_t sigalg : tls12_get_verify_sigalgs(hs)) {
      if (!CBB_add_u16(out, sigalg)) {
        return false;
-@@ -3761,7 +3769,7 @@
+@@ -3761,7 +3771,7 @@
                "too many extensions for received bitset");
  
  bool ssl_setup_extension_permutation(SSL_HANDSHAKE *hs) {
@@ -2615,7 +2770,7 @@ diff --git a/third_party/boringssl/src/ssl/extensions.cc b/third_party/boringssl
      return true;
    }
  
-@@ -3939,6 +3947,39 @@
+@@ -3939,6 +3949,39 @@
    // 1.3 HelloRetryRequest. For the latter, the extensions may change, so it is
    // important to reset this value.
    hs->extensions.sent = 0;
@@ -2683,7 +2838,7 @@ diff --git a/third_party/boringssl/src/ssl/handshake_client.cc b/third_party/bor
 diff --git a/third_party/boringssl/src/ssl/internal.h b/third_party/boringssl/src/ssl/internal.h
 --- a/third_party/boringssl/src/ssl/internal.h
 +++ b/third_party/boringssl/src/ssl/internal.h
-@@ -3243,6 +3243,11 @@
+@@ -3243,6 +3243,12 @@
  
    X509_VERIFY_PARAM *param = nullptr;
  
@@ -2691,6 +2846,7 @@ diff --git a/third_party/boringssl/src/ssl/internal.h b/third_party/boringssl/sr
 +  Array<uint16_t> hitcronet_ciphers;
 +  Array<uint16_t> hitcronet_extensions;
 +  Array<uint16_t> hitcronet_signature_algorithms;
++  bool hitcronet_grease_sigalgs = false;
 +
    // crypto
    UniquePtr<SSLCipherPreferenceList> cipher_list;
@@ -2698,10 +2854,14 @@ diff --git a/third_party/boringssl/src/ssl/internal.h b/third_party/boringssl/sr
 diff --git a/third_party/boringssl/src/ssl/ssl_lib.cc b/third_party/boringssl/src/ssl/ssl_lib.cc
 --- a/third_party/boringssl/src/ssl/ssl_lib.cc
 +++ b/third_party/boringssl/src/ssl/ssl_lib.cc
-@@ -3147,6 +3147,42 @@
+@@ -3147,6 +3147,46 @@
    ctx->permute_extensions = !!enabled;
  }
  
++void SSL_set_hitcronet_grease_sigalgs(SSL *ssl, int enabled) {
++  if (ssl->config) ssl->config->hitcronet_grease_sigalgs = !!enabled;
++}
++
 +int SSL_set_hitcronet_profile(
 +    SSL *ssl, const uint16_t *ciphers, size_t num_ciphers,
 +    const uint16_t *extensions, size_t num_extensions,
@@ -2741,3 +2901,137 @@ diff --git a/third_party/boringssl/src/ssl/ssl_lib.cc b/third_party/boringssl/sr
  void SSL_set_permute_extensions(SSL *ssl, int enabled) {
    if (!ssl->config) {
      return;
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -2313,6 +2313,12 @@
+       "process/set_process_title_linux.h",
+       "system/sys_info_linux.cc",
+     ]
++    # Desktop Cronet still uses XDG paths and desktop proxy settings.
++    sources += [
++      "nix/xdg_util.cc",
++      "nix/xdg_util.h",
++    ]
++    deps += [ "//base/third_party/xdg_user_dirs" ]
+     if (!is_cronet_build) {
+       # These dependencies are not required on Android.
+       sources += [
+@@ -2320,14 +2326,11 @@
+         "nix/mime_util_xdg.h",
+         "nix/scoped_xdg_activation_token_injector.cc",
+         "nix/scoped_xdg_activation_token_injector.h",
+-        "nix/xdg_util.cc",
+-        "nix/xdg_util.h",
+       ]
+       defines += [ "USE_SYMBOLIZE" ]
+       deps += [
+         ":dwarf_helpers",
+         "//base/third_party/symbolize",
+-        "//base/third_party/xdg_user_dirs",
+       ]
+     }
+   } else {
+diff --git a/net/cert/cert_verifier.h b/net/cert/cert_verifier.h
+--- a/net/cert/cert_verifier.h
++++ b/net/cert/cert_verifier.h
+@@ -158,6 +158,10 @@
+   // canceled, and their completion callbacks will not be called.
+   virtual ~CertVerifier() = default;
+ 
++  // True only for an explicitly configured verifier that disables certificate
++  // validation. QUIC must also skip its additional root and pin checks.
++  virtual bool IsVerificationDisabled() const;
++
+   // Verifies the given certificate against the given hostname as an SSL server.
+   // Returns OK if successful or an error code upon failure.
+   //
+diff --git a/net/quic/crypto/proof_verifier_chromium.cc b/net/quic/crypto/proof_verifier_chromium.cc
+--- a/net/quic/crypto/proof_verifier_chromium.cc
++++ b/net/quic/crypto/proof_verifier_chromium.cc
+@@ -393,6 +393,12 @@
+   verify_details_->cert_verify_net_error_for_metrics_only = result;
+   cert_verifier_request_.reset();
+ 
++  // The owning engine explicitly opted out of certificate verification. Do
++  // not reject its accepted certificate via QUIC-only root or pin checks.
++  if (result == OK && verifier_->IsVerificationDisabled()) {
++    return OK;
++  }
++
+   const CertVerifyResult& cert_verify_result =
+       verify_details_->cert_verify_result;
+   const CertStatus cert_status = cert_verify_result.cert_status;
+diff --git a/net/cert/cert_verifier.cc b/net/cert/cert_verifier.cc
+--- a/net/cert/cert_verifier.cc
++++ b/net/cert/cert_verifier.cc
+@@ -24,6 +24,10 @@
+ #include "third_party/boringssl/src/include/openssl/sha.h"
+ 
+ namespace net {
++
++bool CertVerifier::IsVerificationDisabled() const {
++  return false;
++}
+ 
+ namespace {
+ 
+diff --git a/net/BUILD.gn b/net/BUILD.gn
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -2747,7 +2747,7 @@
+   }
+ }
+ 
+-if (is_cronet_build) {
++if (is_android && is_cronet_build) {
+   _test_target_type = "cronet_test"
+ } else {
+   _test_target_type = "test"
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
+--- a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
+@@ -90,6 +90,7 @@
+     &DefaultWinHeapMallocImpl,
+     &DefaultWinHeapMallocImpl, /* alloc_unchecked_function */
+     &DefaultWinHeapCallocImpl,
++    &DefaultWinHeapCallocImpl, /* alloc_zero_initialized_unchecked_function */
+     &DefaultWinHeapMemalignImpl,
+     &DefaultWinHeapReallocImpl,
+     &DefaultWinHeapReallocImpl, /* realloc_unchecked_function */
+diff --git a/base/process/memory.h b/base/process/memory.h
+--- a/base/process/memory.h
++++ b/base/process/memory.h
+@@ -58,7 +58,11 @@
+ #if BUILDFLAG(IS_WIN)
+ namespace win {
+ 
++#if PA_BUILDFLAG(USE_PARTITION_ALLOC)
+ using partition_alloc::win::kOomExceptionCode;
++#else
++constexpr unsigned long kOomExceptionCode = 0xe0000008;
++#endif
+ 
+ }  // namespace win
+ #endif
+diff --git a/base/process/memory_win.cc b/base/process/memory_win.cc
+--- a/base/process/memory_win.cc
++++ b/base/process/memory_win.cc
+@@ -73,7 +73,7 @@
+ }
+ 
+ bool UncheckedAlignedAlloc(size_t size, size_t alignment, void** result) {
+-#if PA_BUILDFLAG(USE_ALLOCATOR_SHIM)
++#if PA_BUILDFLAG(USE_PARTITION_ALLOC_AS_MALLOC)
+   // Reach PartitionAlloc's allocator_shim::internal::AlignedAllocUnchecked by
+   // way of the shims when available.
+   *result = allocator_shim::UncheckedAlignedAlloc(size, alignment);
+@@ -85,7 +85,7 @@
+ }
+ 
+ void UncheckedAlignedFree(void* ptr) {
+-#if PA_BUILDFLAG(USE_ALLOCATOR_SHIM)
++#if PA_BUILDFLAG(USE_PARTITION_ALLOC_AS_MALLOC)
+   allocator_shim::UncheckedAlignedFree(ptr);
+ #else
+   _aligned_free(ptr);

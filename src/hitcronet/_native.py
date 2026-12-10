@@ -6,6 +6,8 @@ No library is loaded at import time.
 
 import ctypes as C
 import os
+import platform
+from pathlib import Path
 
 from . import _callbacks as CB
 from .exceptions import InitializationError
@@ -88,11 +90,31 @@ EXTENSION_SIGNATURES = {
 }
 
 
+def _bundled_library():
+    """Select only a package-local binary matching this Python process."""
+    system = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}.get(platform.system())
+    machine = platform.machine().lower()
+    arch = {"aarch64": "arm64", "arm64": "arm64", "amd64": "x64", "x86_64": "x64"}.get(machine)
+    suffix = {"macos": "dylib", "linux": "so", "windows": "dll"}.get(system)
+    if not system or not arch:
+        return None
+    folder = Path(__file__).resolve().parent / "_lib" / f"{system}-{arch}"
+    candidates = sorted(folder.glob(f"*cronet*.{suffix}"))
+    if len(candidates) > 1:
+        raise InitializationError(f"Multiple bundled Cronet libraries in {folder}; pass library_path explicitly")
+    return candidates[0] if candidates else None
+
+
 class Native:
     def __init__(self, library_path=None):
         path = library_path if library_path is not None else os.environ.get("HITCRONET_LIBRARY")
+        if path is None or path == "":
+            path = _bundled_library()
         if not path:
-            raise InitializationError("Pass library_path or set HITCRONET_LIBRARY to a Cronet C library")
+            raise InitializationError(
+                f"No Cronet library installed for {platform.system()}/{platform.machine()}. "
+                "Pass library_path=..., set HITCRONET_LIBRARY, or install a platform wheel "
+                "containing the native library.")
         self.path = os.fsdecode(path)
         try:
             self.library = C.CDLL(self.path)

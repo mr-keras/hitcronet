@@ -19,6 +19,9 @@ class TLSConfig:
     groups: tuple = ()
     signature_algorithms: tuple = ()
     alpn: tuple = ("h2", "http/1.1")
+    key_shares: tuple = ()
+    trust_anchors: tuple = ()
+    grease_signature_algorithms: bool = False
 
     @classmethod
     def from_ja3(cls, value, **kwargs):
@@ -76,10 +79,11 @@ class TLSConfig:
         alpn = tuple(value.get('alpn', ('h2', 'http/1.1')))
         if isinstance(value.get('alpn'), str):
             raise ValueError('alpn must be a sequence of protocol names')
+        extra = {key: value[key] for key in ("key_shares", "trust_anchors", "grease_signature_algorithms") if key in value}
         if ja3 is not None:
-            config = cls.from_ja3(ja3.text, groups=groups, signature_algorithms=signatures, alpn=alpn)
+            config = cls.from_ja3(ja3.text, groups=groups, signature_algorithms=signatures, alpn=alpn, **extra)
         else:
-            config = cls.from_ja4(ja4.raw_original, groups=groups, alpn=alpn)
+            config = cls.from_ja4(ja4.raw_original, groups=groups, alpn=alpn, **extra)
         profile = config._profile()
         version = '13' if profile['max_version'] == 0x0304 else '12'
         extensions = profile['extensions']
@@ -162,13 +166,37 @@ class TLSConfig:
             raise ValueError("TLS 1.2-only profiles cannot include TLS 1.3 extensions")
         if any(value in (4865, 4866, 4867) for value in ciphers) and maximum != 0x0304:
             raise ValueError("TLS 1.3 ciphers require supported_versions")
-        return {"ciphers": list(ciphers), "extensions": list(extensions), "groups": list(groups),
+        shares = _sequence(self.key_shares, "key_shares")
+        if any(group not in groups for group in shares):
+            raise ValueError("key_shares must be present in groups")
+        if shares and 51 not in extensions:
+            raise ValueError("key_shares requires extension 51")
+        if type(self.grease_signature_algorithms) is not bool:
+            raise TypeError("grease_signature_algorithms must be bool")
+        anchors = []
+        if isinstance(self.trust_anchors, (str, bytes)):
+            raise TypeError("trust_anchors must be a sequence of hex strings")
+        for anchor in self.trust_anchors:
+            try:
+                encoded = bytes.fromhex(anchor)
+            except (ValueError, TypeError) as exc:
+                raise ValueError("trust_anchors must contain hex strings") from exc
+            if not 1 <= len(encoded) <= 255:
+                raise ValueError("Each trust anchor ID must contain 1 to 255 bytes")
+            anchors.extend([len(encoded), *encoded])
+        if len(anchors) > 65535 or (anchors and 51764 not in extensions):
+            raise ValueError("trust_anchors requires extension 51764 and at most 65535 bytes")
+        return {"key_shares": list(shares), "trust_anchors": anchors,
+                "grease_signature_algorithms": self.grease_signature_algorithms,
+                "ciphers": list(ciphers), "extensions": list(extensions), "groups": list(groups),
                 "signature_algorithms": list(signatures), "max_version": maximum,
                 "alpn": list(alpn) if 16 in extensions else []}
 
     def options(self):
         if self.has_fingerprint:
             return {"hitcronet_tls_profile": self._profile()}
+        if self.key_shares or self.trust_anchors or self.grease_signature_algorithms:
+            raise ValueError("key_shares, trust_anchors and grease_signature_algorithms require a raw fingerprint")
         if self.groups or self.signature_algorithms or self.alpn != ("h2", "http/1.1"):
             raise ValueError("groups, signature_algorithms and alpn require a raw fingerprint")
         suites = tuple(self.cipher_suites)

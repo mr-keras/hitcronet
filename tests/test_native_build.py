@@ -17,11 +17,11 @@ def source_patch(tmp_path):
     source.mkdir()
     (source / 'existing.cc').write_bytes(b'original\n')
     patch = tmp_path / 'change.patch'
-    patch.write_text('diff --git a/existing.cc b/existing.cc\n'
+    patch.write_bytes(('diff --git a/existing.cc b/existing.cc\n'
                      '--- a/existing.cc\n+++ b/existing.cc\n@@ -1 +1 @@\n-original\n+patched\n'
                      'diff --git a/third_party/nested/new.cc b/third_party/nested/new.cc\n'
                      'new file mode 100644\n--- /dev/null\n+++ b/third_party/nested/new.cc\n'
-                     '@@ -0,0 +1 @@\n+new file\n')
+                     '@@ -0,0 +1 @@\n+new file\n').encode())
     digest = lambda data: hashlib.sha256(data).hexdigest()
     data = {'files': [
         {'path': 'existing.cc', 'before_sha256': digest(b'original\n'), 'after_sha256': digest(b'patched\n')},
@@ -51,7 +51,7 @@ def test_patch_preserves_local_edits(source_patch):
 def test_patch_failure_is_preflight_only(source_patch):
     source, data, patch = source_patch
     # A corrupt patch must fail in the staging tree before touching real source.
-    patch.write_text(patch.read_text().replace('-original', '-wrong content'))
+    patch.write_bytes(patch.read_text().replace('-original', '-wrong content').encode())
     with pytest.raises(build.subprocess.CalledProcessError):
         build.apply_patch(source, data, patch)
     assert (source / 'existing.cc').read_bytes() == b'original\n'

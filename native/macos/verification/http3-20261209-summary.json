@@ -1,0 +1,20 @@
+{
+  "protocols": {
+    "h2": 7,
+    "error": 2
+  },
+  "quic_packets_sent": 10,
+  "quic_packets_received": 0,
+  "quic_close": [
+    {
+      "details": "No recent network activity after 4004326us. Timeout:4s num_undecryptable_packets: 0 {}",
+      "from_peer": false,
+      "quic_error": 25
+    },
+    {
+      "details": "No recent network activity after 4004326us. Timeout:4s num_undecryptable_packets: 0 {}",
+      "from_peer": false,
+      "quic_error": 25
+    }
+  ]
+}

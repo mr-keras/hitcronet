@@ -10,7 +10,7 @@ SAMPLE = json.loads(Path(__file__).with_name('fixtures').joinpath('chrome158-fin
 
 
 def test_builtin_profiles():
-    assert available_profiles() == ('chrome158',)
+    assert 'chrome158' in available_profiles()
     assert get_profile('chrome158') == SAMPLE
     sample = get_profile('chrome158')
     sample['ja3_text'] = 'modified'
@@ -18,6 +18,62 @@ def test_builtin_profiles():
     assert TLSConfig.from_profile('chrome158').options() == TLSConfig.from_fingerprint(SAMPLE).options()
     with pytest.raises(ValueError, match='Unknown profile'):
         get_profile('../chrome158')
+
+
+def test_browser_catalog():
+    from hitcronet import HTTP2Config
+    assert all(f'chrome{version}' in available_profiles() for version in range(140, 159))
+    assert {'safari180', 'safari184', 'safari260'} <= set(available_profiles())
+    for name in available_profiles():
+        sample = get_profile(name)
+        TLSConfig.from_fingerprint(sample).options()
+        HTTP2Config.from_fingerprint(sample).options()
+    assert get_profile('chrome140')['source']['kind'] == 'database-sample'
+    assert get_profile('chrome144')['source']['kind'] == 'derived-template'
+    assert get_profile('safari260')['source']['kind'] == 'compatibility-template'
+
+
+@pytest.mark.parametrize('selector,prefix', [('random', ''), ('chrome-random', 'chrome'),
+                                            ('safari-random', 'safari')])
+def test_random_profile_selection(monkeypatch, selector, prefix):
+    from hitcronet.profiles import resolve_profile
+    calls = []
+    def choose(names):
+        calls.append(names)
+        assert names and all(name.startswith(prefix) for name in names)
+        return names[-1]
+    monkeypatch.setattr('hitcronet.profiles._random.choice', choose)
+    first = get_profile(selector)
+    assert len(calls) == 1
+    assert resolve_profile(first) == first
+    first['user_agent'] = 'changed'
+    assert get_profile(calls[0][-1])['user_agent'] != 'changed'
+    assert len(calls) == 1
+
+
+def test_random_session_resolves_once(monkeypatch):
+    from hitcronet import Session
+    calls = []
+    def choose(names):
+        calls.append(names)
+        return 'chrome140'
+    monkeypatch.setattr('hitcronet.profiles._random.choice', choose)
+    with Session(random=True) as session:
+        sample = session._cronet_adapter.client_options['profile']
+        assert sample == get_profile('chrome140')
+        assert session.headers['User-Agent'] == sample['user_agent']
+        assert len(calls) == 1
+
+
+def test_random_option_validation(stub_path):
+    from hitcronet import Session
+    for factory in (Client, Session):
+        with pytest.raises(TypeError, match='random must be bool'):
+            factory(stub_path, random='yes')
+        with pytest.raises(ValueError, match='cannot be combined'):
+            factory(stub_path, random=True, profile='chrome158')
+    with pytest.raises(ValueError, match='cannot be combined'):
+        Client(stub_path, random=True, tls=TLSConfig())
 
 
 @pytest.mark.parametrize('options', [dict(tls=TLSConfig()), dict(ja3=SAMPLE['ja3_text']),
@@ -126,3 +182,26 @@ def test_grease_removed_and_order_preserved():
 def test_clienthello_parser_rejects_invalid(data):
     with pytest.raises(ValueError):
         ClientHello.from_bytes(data)
+
+
+def test_profile_registration_and_extra_tls_fields(tmp_path):
+    from hitcronet import register_profile
+    from hitcronet.profiles import _registered
+    profile = dict(SAMPLE, key_shares=[29, 23], trust_anchors=['abcd'],
+                   grease_signature_algorithms=True)
+    config = TLSConfig.from_fingerprint(profile)
+    assert config.options()['hitcronet_tls_profile']['key_shares'] == [29, 23]
+    assert config.options()['hitcronet_tls_profile']['trust_anchors'] == [2, 171, 205]
+    path = tmp_path / 'sample.json'
+    path.write_text(json.dumps(profile))
+    try:
+        register_profile('test-sample', path)
+        assert get_profile('test-sample') == profile
+        with pytest.raises(ValueError, match='already exists'):
+            register_profile('test-sample', profile)
+    finally:
+        _registered.pop('test-sample', None)
+    for bad in ({'key_shares': [25]}, {'trust_anchors': ['zz']}, {'trust_anchors': ['']},
+                {'grease_signature_algorithms': 1}):
+        with pytest.raises((TypeError, ValueError)):
+            TLSConfig.from_fingerprint(dict(SAMPLE, **bad)).options()

@@ -1,0 +1,91 @@
+{
+  "expected": {
+    "hitcronet_http2_profile": {
+      "settings": [
+        [
+          4,
+          1048576
+        ],
+        [
+          1,
+          32768
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          6,
+          131072
+        ]
+      ],
+      "window_update": 1000000,
+      "pseudo_header_order": "pmsa",
+      "header_priority": false
+    }
+  },
+  "actual": {
+    "settings": [
+      [
+        4,
+        1048576
+      ],
+      [
+        1,
+        32768
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        6,
+        131072
+      ]
+    ],
+    "window_update": 1000000,
+    "pseudo_header_order": [
+      "p",
+      "m",
+      "s",
+      "a"
+    ],
+    "header_priority": false,
+    "priorities": [],
+    "headers": [
+      [
+        ":path",
+        "/capture"
+      ],
+      [
+        ":method",
+        "GET"
+      ],
+      [
+        ":scheme",
+        "https"
+      ],
+      [
+        ":authority",
+        "localhost:64015"
+      ],
+      [
+        "user-agent",
+        "python-requests/2.32.5"
+      ],
+      [
+        "accept-encoding",
+        "gzip, deflate, br, zstd"
+      ],
+      [
+        "accept",
+        "*/*"
+      ],
+      [
+        "priority",
+        "u=1, i"
+      ]
+    ]
+  },
+  "matched": true
+}

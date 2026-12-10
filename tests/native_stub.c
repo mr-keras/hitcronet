@@ -85,6 +85,7 @@ struct Request {
     bool started;
     char *uploaded;
     uint64_t uploaded_size;
+    Buffer *pending_read;
 };
 struct Runnable { Request *request; Buffer *buffer; int event; uint64_t size; };
 
@@ -145,7 +146,12 @@ void Cronet_Runnable_Run(Runnable *t) {
     }
     case 3: discard_buffer(t); r->done = true; r->callbacks->success(r->callbacks, r, r); break;
     case 4: discard_buffer(t); r->done = true; r->callbacks->failure(r->callbacks, r, r, r); break;
-    case 5: r->done = true; r->callbacks->cancel(r->callbacks, r, r); break;
+    case 5:
+        if (r->pending_read) {
+            r->pending_read->transferred = false;
+            Cronet_Buffer_Destroy(r->pending_read); r->pending_read = NULL;
+        }
+        r->done = true; r->callbacks->cancel(r->callbacks, r, r); break;
     }
     callback_depth--;
 }
@@ -218,8 +224,9 @@ int32_t Cronet_UrlRequest_FollowRedirect(Request *r) {
 int32_t Cronet_UrlRequest_Read(Request *r, Buffer *b) {
     assert(!b->transferred); b->transferred=true;
     if (strstr(r->url,"/read-hang")) {
-        /* Store a queued read: cancellation will discard it before terminal. */
-        post(r,2,b,0); return 0;
+        /* Keep the read pending without reporting progress. Cancellation owns
+         * releasing the transferred buffer before the terminal callback. */
+        assert(!r->pending_read); r->pending_read = b; return 0;
     }
     if (strstr(r->url,"/read-fail")) { post(r,4,b,0); return 0; }
     const char *body = "{\"hello\":\"world\"}";
@@ -239,6 +246,7 @@ void Cronet_UrlRequest_Cancel(Request *r) {
 }
 void Cronet_UrlRequest_Destroy(Request *r) {
     assert(!callback_depth); assert(!r->pending); assert(!r->started || r->done);
+    assert(!r->pending_read);
     free(r->uploaded); free(r->url); release(r);
 }
 const char *Cronet_UrlResponseInfo_url_get(Request *r) { return r->url; }

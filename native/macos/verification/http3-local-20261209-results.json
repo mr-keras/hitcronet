@@ -1,0 +1,26 @@
+[
+  {
+    "attempt": 1,
+    "status": 200,
+    "protocol": "unknown",
+    "body": "local-tcp-ok"
+  },
+  {
+    "attempt": 2,
+    "status": 200,
+    "protocol": "unknown",
+    "body": "local-tcp-ok"
+  },
+  {
+    "attempt": 3,
+    "status": 200,
+    "protocol": "h3",
+    "body": "local-http3-ok"
+  },
+  {
+    "attempt": 4,
+    "status": 200,
+    "protocol": "h3",
+    "body": "local-http3-ok"
+  }
+]

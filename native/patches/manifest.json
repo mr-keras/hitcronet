@@ -3,7 +3,7 @@
   "chromium_revision": "d864cf709544129e9a4f101247d08628a864dcc5",
   "boringssl_revision": "c88440cb71fa8bd7d758f6bd4fe14541acc81bdd",
   "patch": "0001-hitcronet-145.patch",
-  "patch_sha256": "82e0454d4fc5a118ef1d05a9204a42d64281a1ff314c0ab9cfbe85e3cfc5c203",
+  "patch_sha256": "ce338ee5aec27c8ffb247120f9b0f29345ce939100e3337ca35ac690c774eaec",
   "files": [
     {
       "path": "components/cronet/BUILD.gn",
@@ -13,7 +13,7 @@
     {
       "path": "components/cronet/cronet_context.cc",
       "before_sha256": "a2422cb2a6ce63623d076e03a24b2230e3a2375b39abf0a0bfce9e252715239a",
-      "after_sha256": "528e614ea44531e4c23784bc4933e0dbe58aa1ebeee2cd5052478edd238288f2"
+      "after_sha256": "500d961e53074442a5f5855d2c26e6f18bf22b4d54df0f42d22211f1f76ccd6c"
     },
     {
       "path": "components/cronet/cronet_global_state_stubs.cc",
@@ -33,12 +33,12 @@
     {
       "path": "components/cronet/cronet_ssl_config_service.cc",
       "before_sha256": null,
-      "after_sha256": "eb9408a16f143df5e9709208502bcca4f8b78b888b1ceae2b1a22e21e1c77902"
+      "after_sha256": "8621ae7022797268c9f444e259189001f3ec0a834a255ad094df644d5be911c3"
     },
     {
       "path": "components/cronet/cronet_ssl_config_service.h",
       "before_sha256": null,
-      "after_sha256": "ffab79962954ce0cadda8792bd896c38bbdc5d0cddebaef8eba78a16bc0d81b7"
+      "after_sha256": "d00c30a83fa56433476dc3ec144812ea630a7797c85fd32db39adb86fede95e4"
     },
     {
       "path": "components/cronet/cronet_url_request.cc",
@@ -73,7 +73,7 @@
     {
       "path": "components/cronet/native/engine.cc",
       "before_sha256": "602ee60c2128a023dee944947b56798ec5a4824b04016ccf5b5b697e23b71c7f",
-      "after_sha256": "85bcf3547e8801d5fc4a7546cf041daa5669f462acbf49f030c2ac5bc42b492d"
+      "after_sha256": "6177cf7ed82b08a0df558b9e0317f790f1d6584bb7356f111f462676a64a9eeb"
     },
     {
       "path": "components/cronet/native/generated/cronet.idl_c.h",
@@ -133,12 +133,12 @@
     {
       "path": "components/cronet/url_request_context_config.cc",
       "before_sha256": "bbc5a00952a93bfe6515a257991ad6668aa05ca249e00e9398d38323c596aeff",
-      "after_sha256": "12ffa2a363ef38904357975862695f8f3228aa55da888abcb55945b1f7f72be2"
+      "after_sha256": "1c1c8c66a73043a92a342c407fd99f768235a5e03e7a5579e62c8abd717cbfa6"
     },
     {
       "path": "components/cronet/url_request_context_config.h",
       "before_sha256": "2f2dc406f50d87d36643cf9a2d23322423db4cd2c0daf1bc426df56e7c417c5b",
-      "after_sha256": "ab36b91286fbc4150eaa8d0bf2d081af6c5ab1dcc5a0b6624bcc1bbbf1754e64"
+      "after_sha256": "e5c4de9d85fa487537f76d9fcd4b383cb637ed62a0ec1cd3f823968566817df8"
     },
     {
       "path": "components/cronet/url_request_context_config_unittest.cc",
@@ -188,12 +188,17 @@
     {
       "path": "net/socket/ssl_client_socket_impl.cc",
       "before_sha256": "eae649b3aa6e80161e6d54a8f83d09ab495a9763757a1790a134b4124d4607f4",
-      "after_sha256": "1519a42577c13175df4d72d143bdb089e4ce3b67d5ad4a631297b0eb48621ac7"
+      "after_sha256": "5f4f16c3fa3ae0987532a02b43307fa2513ce589b06f10a1d020c18b29b6f8f1"
+    },
+    {
+      "path": "net/spdy/spdy_session.cc",
+      "before_sha256": "7849b1169609bc28118aae49c740577077ebfcb6e28ef1b0ef294bb6c7a852f6",
+      "after_sha256": "694e9c2f8ec5cfa7b47b0eed5a806b7a293aeb9c2ca1d42a41c573545e2f72d9"
     },
     {
       "path": "net/ssl/ssl_config_service.h",
       "before_sha256": "42177b37846dda95e0e60ff842e9c16e473078fc4c04e3f6f5c2746b5c07cf3c",
-      "after_sha256": "331feb7aaa656eac68e539a545587250e6dd0c382c9836f22b03224aad945c3a"
+      "after_sha256": "2ce5b56801e389db006121723744c899da8e30883d25048b7e0456951eee37f7"
     },
     {
       "path": "net/websockets/websocket_stream.cc",
@@ -203,12 +208,12 @@
     {
       "path": "third_party/boringssl/src/include/openssl/ssl.h",
       "before_sha256": "a2370cec6b8f0bc043f02b339ec30eee732e49888da7056f5974f23608fb355c",
-      "after_sha256": "9d446cae1e5e4b8a08d74fbd664ec0d7eac8f9deb3c7a3455a69e432e0ed5f4c"
+      "after_sha256": "59b5d54319070604c2a066e5fd069da54494446b66b11c6c912d1488a743fb98"
     },
     {
       "path": "third_party/boringssl/src/ssl/extensions.cc",
       "before_sha256": "dbc49cfa61a4d4365107785e4e5b1a250da15185bc53366b7c2a891432b06a93",
-      "after_sha256": "d75ffe94924681accaf3d928875f4855ce9b7ffcf5876e747cb8d5dd46831803"
+      "after_sha256": "4c7a506ec6c71b2160172f9e498e21aaf9e449d1fc46f6aba061988ab645b9b9"
     },
     {
       "path": "third_party/boringssl/src/ssl/handshake_client.cc",
@@ -218,12 +223,52 @@
     {
       "path": "third_party/boringssl/src/ssl/internal.h",
       "before_sha256": "33a5337dc42bb384d6980efd37614082ae7943889b5e8336888ef18eeacf27d9",
-      "after_sha256": "c54f530a9c810e9e7735ddfce9bc9236466b3299bef6b11f3522b16281717f1b"
+      "after_sha256": "35e2d366a37141c47621acf7d71b11cc110f213cac807f4975f506894fe29f47"
     },
     {
       "path": "third_party/boringssl/src/ssl/ssl_lib.cc",
       "before_sha256": "9fe21c31dc3d694535d6dde9ab606413f85bed6acb95f09f409b903bf679fda2",
-      "after_sha256": "0cd617affac9605d70d3050c423fe9a0a8a3777276c0e55167ae18aa271ac465"
+      "after_sha256": "ae15a22c34e2ce8356a42e961f5bb265657d71abb4da242a35ba74835a8e71e6"
+    },
+    {
+      "path": "base/BUILD.gn",
+      "before_sha256": "19e1f7295ba4613c5663c5f88ab00c69b6b5444c4697b212d6ec20cb823ceb4b",
+      "after_sha256": "64ac43f8567062d9f8bedfa32f0b0fad0e8c349c31c3a1a4fc722c7a32b6b31a"
+    },
+    {
+      "path": "net/cert/cert_verifier.h",
+      "before_sha256": "a97afaea5a7a895912e6dd6810fa90a0d5a96934fd7cc8d2e0a013904c633bf6",
+      "after_sha256": "6a774936c86e5c109f2f94a33553701f8c3a7bc17a598eace615f24229feec22"
+    },
+    {
+      "path": "net/quic/crypto/proof_verifier_chromium.cc",
+      "before_sha256": "e9ba02a506b697ef2d1168bca095b2e3fb91fe203a54ef0328a807b0b7c51c4b",
+      "after_sha256": "e366a2083c02626e3537edd71b394f85a3e28765b16846d29cd018329869f988"
+    },
+    {
+      "path": "net/cert/cert_verifier.cc",
+      "before_sha256": "00d7d9124bc333acda1f2a24f4fe302ea0ce114e7b55cdca9609ec8b76bc098b",
+      "after_sha256": "d13b9b02db53c30e36cf1cbd4a3b06a475dae00b228546fbe8cb7e0542831f73"
+    },
+    {
+      "path": "net/BUILD.gn",
+      "before_sha256": "16b1238d687b22f13bdb8c60aa6047f7e258809f3d2a10c0911641fbf464bdc7",
+      "after_sha256": "4c64107e5de7aebbf73ce4eec2a20e74c1ca8d29edc48adf80de42e8c142d4c3"
+    },
+    {
+      "path": "base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc",
+      "before_sha256": "bc5382d28e259103de63203aec5dd6053e6710bf7c97fb261d9c6450fead2036",
+      "after_sha256": "8c3945bc98099eeaf13eac23e22d1ece858f080ba9f14070348abb73e3cca7b2"
+    },
+    {
+      "path": "base/process/memory.h",
+      "before_sha256": "52dfcceaf580f49395c83f3b66c9b1a3b99aa5752e86a08a0cc6aac0e3eac500",
+      "after_sha256": "d829c412c0b5675f6d92b89c07ff9e01ba328d2f3a53efc53244c2d370ce896d"
+    },
+    {
+      "path": "base/process/memory_win.cc",
+      "before_sha256": "320d5d6708b5b72427c1a88a1c138e73dbe8f897215de35cdb7d452cff9e5238",
+      "after_sha256": "04ba376e35dc54fae78a11aabcf209ac6f64c62d6de8093e613fa833ef42a23a"
     }
   ]
 }

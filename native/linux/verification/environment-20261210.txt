@@ -1,0 +1,78 @@
+Linux 9a218c1aa356 6.12.72-linuxkit #1 SMP Mon Feb 16 11:19:07 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+LOGO=ubuntu-logo
+Python 3.12.3
+	libdl.so.2 => /lib/x86_64-linux-gnu/libdl.so.2 (0x00007ffffde1b000)
+	libpthread.so.0 => /lib/x86_64-linux-gnu/libpthread.so.0 (0x00007ffffde16000)
+	libglib-2.0.so.0 => /lib/x86_64-linux-gnu/libglib-2.0.so.0 (0x00007ffffdccd000)
+	libgobject-2.0.so.0 => /lib/x86_64-linux-gnu/libgobject-2.0.so.0 (0x00007ffffdc6a000)
+	libnspr4.so => /lib/x86_64-linux-gnu/libnspr4.so (0x00007ffffdc2b000)
+	libnss3.so => /lib/x86_64-linux-gnu/libnss3.so (0x00007ffffdafc000)
+	libnssutil3.so => /lib/x86_64-linux-gnu/libnssutil3.so (0x00007ffffdac8000)
+	libgio-2.0.so.0 => /lib/x86_64-linux-gnu/libgio-2.0.so.0 (0x00007ffffd8f8000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007ffffd80f000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007ffffd7e1000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007ffffd5cf000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007ffffffc6000)
+	libpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0 (0x00007ffffd535000)
+	libffi.so.8 => /lib/x86_64-linux-gnu/libffi.so.8 (0x00007ffffd527000)
+	libplc4.so => /lib/x86_64-linux-gnu/libplc4.so (0x00007ffffd520000)
+	libplds4.so => /lib/x86_64-linux-gnu/libplds4.so (0x00007ffffd51b000)
+	libgmodule-2.0.so.0 => /lib/x86_64-linux-gnu/libgmodule-2.0.so.0 (0x00007ffffd514000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007ffffd4f8000)
+	libmount.so.1 => /lib/x86_64-linux-gnu/libmount.so.1 (0x00007ffffd4a9000)
+	libselinux.so.1 => /lib/x86_64-linux-gnu/libselinux.so.1 (0x00007ffffd47c000)
+	libblkid.so.1 => /lib/x86_64-linux-gnu/libblkid.so.1 (0x00007ffffd441000)
+df5d9e275f234c083db50fdb17ec2addfb7e34cd3a6f8d3865445cefed601969  /workspace/src/hitcronet/_lib/linux-x64/libcronet.145.0.7632.218.so
+aioquic==1.9.3
+attrs==26.1.0
+build==1.6.1
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+docutils==0.23.1
+hitcronet==0.1.0
+hpack==4.2.0
+id==1.6.1
+idna==3.21
+iniconfig==2.3.1
+jaraco.classes==3.4.0
+jaraco.context==6.1.2
+jaraco.functools==4.6.0
+jeepney==0.9.0
+keyring==25.7.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+more-itertools==11.2.1
+nh3==0.3.8
+packaging==26.4
+pluggy==1.7.0
+pycparser==3.12
+Pygments==2.21.0
+pylsqpack==1.1.3
+pyOpenSSL==26.5.1
+pyproject_hooks==1.3.3
+PySocks==1.7.1
+pytest==9.2.0
+readme_renderer==46.0
+requests==2.34.2
+requests-toolbelt==1.0.0
+rfc3986==2.0.0
+rich==15.0.0
+SecretStorage==3.5.0
+service-identity==26.1.0
+twine==7.0.0
+typing_extensions==4.16.0
+urllib3==2.8.0

@@ -1,0 +1,59 @@
+diff --git a/net/BUILD.gn b/net/BUILD.gn
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -2747,7 +2747,7 @@
+   }
+ }
+ 
+-if (is_cronet_build) {
++if (is_android && is_cronet_build) {
+   _test_target_type = "cronet_test"
+ } else {
+   _test_target_type = "test"
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
+--- a/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/shim/allocator_shim_default_dispatch_to_winheap.cc
+@@ -90,6 +90,7 @@
+     &DefaultWinHeapMallocImpl,
+     &DefaultWinHeapMallocImpl, /* alloc_unchecked_function */
+     &DefaultWinHeapCallocImpl,
++    &DefaultWinHeapCallocImpl, /* alloc_zero_initialized_unchecked_function */
+     &DefaultWinHeapMemalignImpl,
+     &DefaultWinHeapReallocImpl,
+     &DefaultWinHeapReallocImpl, /* realloc_unchecked_function */
+diff --git a/base/process/memory.h b/base/process/memory.h
+--- a/base/process/memory.h
++++ b/base/process/memory.h
+@@ -58,7 +58,11 @@
+ #if BUILDFLAG(IS_WIN)
+ namespace win {
+ 
++#if PA_BUILDFLAG(USE_PARTITION_ALLOC)
+ using partition_alloc::win::kOomExceptionCode;
++#else
++constexpr unsigned long kOomExceptionCode = 0xe0000008;
++#endif
+ 
+ }  // namespace win
+ #endif
+diff --git a/base/process/memory_win.cc b/base/process/memory_win.cc
+--- a/base/process/memory_win.cc
++++ b/base/process/memory_win.cc
+@@ -73,7 +73,7 @@
+ }
+ 
+ bool UncheckedAlignedAlloc(size_t size, size_t alignment, void** result) {
+-#if PA_BUILDFLAG(USE_ALLOCATOR_SHIM)
++#if PA_BUILDFLAG(USE_PARTITION_ALLOC_AS_MALLOC)
+   // Reach PartitionAlloc's allocator_shim::internal::AlignedAllocUnchecked by
+   // way of the shims when available.
+   *result = allocator_shim::UncheckedAlignedAlloc(size, alignment);
+@@ -85,7 +85,7 @@
+ }
+ 
+ void UncheckedAlignedFree(void* ptr) {
+-#if PA_BUILDFLAG(USE_ALLOCATOR_SHIM)
++#if PA_BUILDFLAG(USE_PARTITION_ALLOC_AS_MALLOC)
+   allocator_shim::UncheckedAlignedFree(ptr);
+ #else
+   _aligned_free(ptr);

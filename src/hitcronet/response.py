@@ -123,15 +123,41 @@ class Response:
             self._consumed = False
         return self._content
 
-    def iter_lines(self, chunk_size=65536):
-        pending = b""
-        for data in self.iter_content(chunk_size):
-            lines = (pending + data).split(b"\n")
-            pending = lines.pop()
-            for line in lines:
-                yield line.rstrip(b"\r")
-        if pending:
-            yield pending.rstrip(b"\r")
+    def _line_decoder(self, decode_unicode, delimiter):
+        if delimiter is not None and (not isinstance(delimiter, (str, bytes)) or not delimiter):
+            raise ValueError("delimiter must be a non-empty str or bytes")
+        if decode_unicode:
+            try:
+                decoder = codecs.getincrementaldecoder(self.encoding or "utf-8")(errors="replace")
+            except LookupError:
+                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            separator = delimiter.decode(self.encoding or "utf-8") if isinstance(delimiter, bytes) else delimiter
+        else:
+            decoder = None
+            separator = delimiter.encode(self.encoding or "utf-8") if isinstance(delimiter, str) else delimiter
+        return _Lines(decoder, separator)
+
+    def iter_lines(self, chunk_size=65536, decode_unicode=False, delimiter=None):
+        lines = self._line_decoder(decode_unicode, delimiter)
+        chunks = self.iter_content(chunk_size)
+        try:
+            for data in chunks:
+                yield from lines.feed(data)
+            yield from lines.feed(b"", final=True)
+        finally:
+            chunks.close()
+
+    async def aiter_lines(self, chunk_size=65536, decode_unicode=False, delimiter=None):
+        lines = self._line_decoder(decode_unicode, delimiter)
+        chunks = self.aiter_content(chunk_size)
+        try:
+            async for data in chunks:
+                for line in lines.feed(data):
+                    yield line
+            for line in lines.feed(b"", final=True):
+                yield line
+        finally:
+            await chunks.aclose()
 
     def save(self, destination, chunk_size=65536):
         owned = isinstance(destination, (str, bytes, os.PathLike))
@@ -169,3 +195,28 @@ class Response:
 
     async def __aexit__(self, *_exc):
         await self.aclose()
+
+
+class _Lines:
+    """Incrementally decode text and preserve delimiters split across reads."""
+
+    def __init__(self, decoder, separator):
+        self.decoder = decoder
+        self.separator = separator
+        self.pending = "" if decoder else b""
+
+    def feed(self, data, final=False):
+        self.pending += self.decoder.decode(data, final=final) if self.decoder else data
+        separator = self.separator
+        if separator is None:
+            separator = "\n" if self.decoder else b"\n"
+        parts = self.pending.split(separator)
+        self.pending = parts.pop()
+        for line in parts:
+            if self.separator is None:
+                cr = "\r" if self.decoder else b"\r"
+                line = line[:-1] if line.endswith(cr) else line
+            yield line
+        if final and self.pending:
+            yield self.pending
+            self.pending = "" if self.decoder else b""

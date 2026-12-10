@@ -7,6 +7,7 @@ import time
 from concurrent.futures import Future
 
 from . import _callbacks as CB
+from ._timeouts import PhaseTimeout
 from ._native import decode
 from .exceptions import RequestCancelled, RequestError, RequestTimeout, TooManyRedirects
 from .response import Response
@@ -38,7 +39,10 @@ class Request:
         self._cancel_error = None
         self._redirects = 0
         self._result = self._error = None
-        self._deadline = None if timeout is None else time.monotonic() + timeout
+        self._phase_timeout = timeout if isinstance(timeout, PhaseTimeout) else None
+        if self._phase_timeout:
+            timeout = self._phase_timeout.connect
+        self._deadline = None if timeout is None or self._phase_timeout else time.monotonic() + timeout
         self._timer = None if timeout is None else threading.Timer(timeout, self.cancel, (
             RequestTimeout("Request deadline exceeded", url=url),))
         if self._timer is not None:
@@ -199,7 +203,13 @@ class Request:
             return
         self._check(self.native.UrlRequest_FollowRedirect(self._request), "FollowRedirect")
 
+    def _stop_phase_timer(self):
+        if self._phase_timeout and self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
     def _on_response(self, _callback, _request, _info):
+        self._stop_phase_timer()
         if self._interrupted():
             return
         self.state = "READING"
@@ -234,6 +244,12 @@ class Request:
             self._cancel(exc)
 
     def _read(self):
+        if self._phase_timeout and self._phase_timeout.read is not None:
+            self._stop_phase_timer()
+            self._timer = threading.Timer(self._phase_timeout.read, self.cancel, (
+                RequestTimeout("Read deadline exceeded", url=self.url),))
+            self._timer.daemon = True
+            self._timer.start()
         buffer = self._owned_buffer
         # Read transfers ownership to Cronet. OnReadCompleted transfers it back;
         # on success/failure/cancellation Cronet destroys its outstanding buffer.
@@ -241,6 +257,7 @@ class Request:
         self._check(self.native.UrlRequest_Read(self._request, buffer), "Read")
 
     def _on_read(self, _callback, _request, _info, buffer, size):
+        self._stop_phase_timer()
         self._owned_buffer = buffer
         if self._interrupted():
             return

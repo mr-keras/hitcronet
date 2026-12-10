@@ -7,8 +7,9 @@ import re
 import threading
 import time
 from collections.abc import Mapping
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit, urlencode
 
+from ._timeouts import PhaseTimeout
 from ._executor import Executor
 from ._native import Native
 from ._request import Request
@@ -22,8 +23,8 @@ _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 
 
 def _timeout(value):
-    if value is None:
-        return None
+    if value is None or isinstance(value, PhaseTimeout):
+        return value
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError("timeout must be a positive number or None")
     if not math.isfinite(value) or value <= 0:
@@ -56,7 +57,7 @@ def _headers(value):
 
 class _Core:
     def __init__(self, library_path, *, user_agent, accept_language, enable_quic,
-                 enable_http2, enable_brotli, buffer_size, proxy=None, verify=True, tls=None):
+                 enable_http2, enable_brotli, buffer_size, proxy=None, verify=True, tls=None, http2=None):
         if isinstance(buffer_size, bool) or not isinstance(buffer_size, int) or not 1 <= buffer_size <= 2**31 - 1:
             raise ValueError("buffer_size must be an integer between 1 and 2147483647")
         if user_agent is not None:
@@ -70,8 +71,8 @@ class _Core:
             _text(proxy, "proxy")
             if proxy != "DIRECT":
                 parsed = urlsplit(proxy)
-                if parsed.scheme not in ("http", "https", "socks5") or not parsed.hostname or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
-                    raise ValueError("proxy must be DIRECT or an http://, https:// or socks5:// URL")
+                if parsed.scheme not in ("http", "https", "socks5", "socks5h") or not parsed.hostname or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
+                    raise ValueError("proxy must be DIRECT or an http://, https:// socks5:// or socks5h:// URL")
                 if parsed.port is not None and not 1 <= parsed.port <= 65535:
                     raise ValueError("Invalid proxy port")
             if not hasattr(self.native, "EngineParams_proxy_rules_set"):
@@ -80,10 +81,18 @@ class _Core:
             raise InitializationError("verify=False requires the hitcronet native extension patch")
         if tls is not None and not isinstance(tls, TLSConfig):
             raise TypeError("tls must be a TLSConfig")
-        tls_options = tls.options() if tls is not None else None
+        tls_options = tls.options() if tls is not None else {}
+        if http2 is not None:
+            if not hasattr(self.native, "HitcronetFingerprintVersion") or self.native.HitcronetFingerprintVersion() < 2:
+                raise InitializationError("HTTP2Config requires hitcronet native fingerprint patch v2")
+            if not enable_http2:
+                raise ValueError("HTTP2Config requires enable_http2=True")
+            tls_options.update(http2.options())
         if tls is not None and tls.has_fingerprint:
             if not hasattr(self.native, "HitcronetFingerprintVersion") or self.native.HitcronetFingerprintVersion() < 1:
                 raise InitializationError("Raw JA3/JA4 requires the hitcronet fingerprint native patch")
+            if (tls.key_shares or tls.trust_anchors or tls.grease_signature_algorithms) and self.native.HitcronetFingerprintVersion() < 2:
+                raise InitializationError("Extended TLS profile options require native fingerprint patch v2")
             profile = tls_options["hitcronet_tls_profile"]
             if not enable_http2 and "h2" in profile["alpn"]:
                 raise ValueError("Fingerprint ALPN h2 requires enable_http2=True")
@@ -114,7 +123,7 @@ class _Core:
                 self.native.EngineParams_proxy_rules_set(params, proxy.encode("utf-8"))
             if not verify:
                 self.native.EngineParams_skip_cert_verify_set(params, True)
-            if tls_options is not None:
+            if tls_options:
                 self.native.EngineParams_experimental_options_set(params, json_module.dumps(tls_options).encode())
             if user_agent is not None:
                 self.native.EngineParams_user_agent_set(params, user_agent.encode("utf-8"))
@@ -212,14 +221,22 @@ class Client:
                  enable_http2=True, enable_brotli=True, buffer_size=65536,
                  follow_redirects=True, max_redirects=10, cookies=None,
                  proxy=None, verify=True, tls=None, ja3=None, ja4=None, fingerprint=None,
-                 profile=None):
+                 profile=None, http2=None, base_url=None, random=False):
+        from .profiles import resolve_profile
+        profile = resolve_profile(profile, random=random)
+        self.profile = profile
         if profile is not None:
             if any(value is not None for value in (tls, ja3, ja4, fingerprint)):
                 raise ValueError('profile cannot be combined with tls, ja3, ja4 or fingerprint')
             from .profiles import get_profile
             fingerprint = get_profile(profile)
             if user_agent is None:
-                user_agent = fingerprint['user_agent']
+                user_agent = fingerprint.get('user_agent')
+        if http2 is None and isinstance(fingerprint, Mapping) and fingerprint.get("akamai_text"):
+            http2 = fingerprint
+        if http2 is not None:
+            from .http2 import HTTP2Config
+            http2 = HTTP2Config.from_fingerprint(http2)
         if fingerprint is not None:
             if tls is not None or ja3 is not None or ja4 is not None:
                 raise ValueError('fingerprint cannot be combined with tls, ja3 or ja4')
@@ -228,9 +245,20 @@ class Client:
             if tls is not None:
                 raise ValueError("Pass tls=TLSConfig(...) or ja3/ja4, not both")
             tls = TLSConfig(ja3=ja3, ja4=ja4)
+        if http2 is not None:
+            enable_quic = False
         if tls is not None and tls.has_fingerprint:
             # Fingerprint control is defined for TCP; QUIC uses a separate TLS path.
             enable_quic = False
+        if base_url is not None:
+            _text(base_url, "base_url")
+            parts = urlsplit(base_url)
+            if (parts.scheme not in ("http", "https") or not parts.hostname or
+                    parts.query or parts.fragment or parts.username is not None or
+                    any(ord(c) <= 32 or ord(c) == 127 for c in base_url)):
+                raise ValueError("base_url must be an absolute HTTP(S) URL without query, fragment or credentials")
+            base_url = base_url.rstrip("/") + "/"
+        self.base_url = base_url
         self.timeout = _timeout(timeout)
         self.headers = _headers(headers)
         if isinstance(max_redirects, bool) or not isinstance(max_redirects, int) or max_redirects < 0:
@@ -242,11 +270,29 @@ class Client:
         self._core = _Core(
             library_path, user_agent=user_agent, accept_language=accept_language,
             enable_quic=enable_quic, enable_http2=enable_http2, enable_brotli=enable_brotli,
-            buffer_size=buffer_size, proxy=proxy, verify=verify, tls=tls)
+            buffer_size=buffer_size, proxy=proxy, verify=verify, tls=tls, http2=http2)
 
     @property
     def is_closed(self):
         return self._core.is_closed
+
+    def _request_url(self, url, params):
+        _text(url, "url")
+        if self.base_url is not None:
+            url = urljoin(self.base_url, url)
+        if params is not None:
+            if isinstance(params, bytes):
+                query = params.decode("ascii")
+            elif isinstance(params, str):
+                query = params
+            else:
+                pairs = params.items() if isinstance(params, Mapping) else params
+                query = urlencode([(key, value) for key, value in pairs if value is not None], doseq=True)
+            if query:
+                parts = urlsplit(url)
+                url = urlunsplit((parts.scheme, parts.netloc, parts.path,
+                                 parts.query + "&" + query if parts.query else query, parts.fragment))
+        return url
 
     def _prepare(self, method, url, headers, timeout, follow_redirects, max_redirects,
                  body=None, stream=False, merge_defaults=True):
@@ -261,7 +307,8 @@ class Client:
 
     def request(self, method, url, *, headers=None, timeout=_DEFAULT,
                 follow_redirects=None, max_redirects=None, data=None, json=None,
-                files=None, cookies=None, stream=False):
+                files=None, cookies=None, stream=False, params=None):
+        url = self._request_url(url, params)
         transaction = _Transaction(self, method, url, headers, timeout, follow_redirects,
                                    max_redirects, data, json, files, cookies, stream)
         request = None
@@ -346,7 +393,8 @@ class AsyncClient(Client):
 
     async def request(self, method, url, *, headers=None, timeout=_DEFAULT,
                       follow_redirects=None, max_redirects=None, data=None, json=None,
-                      files=None, cookies=None, stream=False):
+                      files=None, cookies=None, stream=False, params=None):
+        url = self._request_url(url, params)
         # Encoding a multipart file may touch disk; keep it off the event loop.
         preparation = asyncio.create_task(asyncio.to_thread(
             _Transaction, self, method, url, headers, timeout, follow_redirects,
@@ -468,7 +516,8 @@ class _Transaction:
         names = {name.lower() for name, _ in self.headers}
         self.headers = tuple(pair for pair in client.headers if pair[0].lower() not in names) + self.headers
         duration = _timeout(client.timeout if timeout is _DEFAULT else timeout)
-        self.deadline = None if duration is None else time.monotonic() + duration
+        self.phase_timeout = duration if isinstance(duration, PhaseTimeout) else None
+        self.deadline = None if duration is None or self.phase_timeout else time.monotonic() + duration
         self.follow = client.follow_redirects if follow is None else follow
         self.maximum = client.max_redirects if maximum is None else maximum
         if isinstance(self.maximum, bool) or not isinstance(self.maximum, int) or self.maximum < 0:
@@ -488,12 +537,12 @@ class _Transaction:
         except BaseException:
             self.close()
             raise
-        if self.body is not None and not any(k.lower() == "content-type" for k, _ in self.headers):
+        if self.body is not None and content_type is not None and not any(k.lower() == "content-type" for k, _ in self.headers):
             self.headers += (("Content-Type", content_type),)
 
     def start(self):
-        remaining = None if self.deadline is None else self.deadline - time.monotonic()
-        if remaining is not None and remaining <= 0:
+        remaining = self.phase_timeout if self.phase_timeout else (None if self.deadline is None else self.deadline - time.monotonic())
+        if remaining is not None and not self.phase_timeout and remaining <= 0:
             raise RequestTimeout("Request deadline exceeded", url=self.url)
         headers = self.headers
         cookie = self.client._cookies.header(

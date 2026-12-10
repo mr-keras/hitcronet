@@ -1,0 +1,59 @@
+{
+  "settings": [
+    [
+      1,
+      65536
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      4,
+      6291456
+    ],
+    [
+      6,
+      262144
+    ]
+  ],
+  "window_update": 15663105,
+  "pseudo_header_order": [
+    "m",
+    "a",
+    "s",
+    "p"
+  ],
+  "header_priority": true,
+  "priorities": [],
+  "headers": [
+    [
+      ":method",
+      "GET"
+    ],
+    [
+      ":authority",
+      "localhost:60829"
+    ],
+    [
+      ":scheme",
+      "https"
+    ],
+    [
+      ":path",
+      "/capture"
+    ],
+    [
+      "user-agent",
+      ""
+    ],
+    [
+      "accept-encoding",
+      "gzip, deflate, br"
+    ],
+    [
+      "priority",
+      "u=1, i"
+    ]
+  ]
+}

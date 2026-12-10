@@ -1,0 +1,32 @@
+Browser profile data sources
+
+Chrome 140-143: user-supplied 123xiao/tls_fingerprint_db, tls_json/*.json.
+Only fingerprint fields and User-Agent are retained. IP addresses, session IDs,
+client randoms and captured request headers are excluded. Browser labels are
+self-reported and have not been independently authenticated.
+
+Chrome 150/151/152/154 and Safari compatibility templates: adapted from
+lexiforest/curl-impersonate, commit 018f025ea65e0ed34ba52d5eb361d3418a32f248.
+Per-profile source metadata identifies the signature file and adaptations.
+
+MIT License
+
+Copyright (c) 2026 curl_cffi developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -22,7 +22,9 @@ NATIVE = Path(__file__).resolve().parent
 PROJECT = NATIVE.parent
 TARGETS = {
     'windows-x64': ('Windows', 'x64', 'windows/args.gn'),
+    'windows-arm64': ('Windows', 'arm64', 'windows/arm64.gn'),
     'linux-x64': ('Linux', 'x64', 'linux/args.gn'),
+    'linux-arm64': ('Linux', 'arm64', 'linux/arm64.gn'),
     'macos-arm64': ('Darwin', 'arm64', 'macos/portable.gn'),
     'macos-x64': ('Darwin', 'x64', 'macos/portable.gn'),
 }
@@ -120,9 +122,20 @@ def apply_patch(source, data, patch):
         raise BuildError('Post-apply checksum verification failed')
 
 
-def gn_args(target, mac_sdk=None):
+def gn_args(target, mac_sdk=None, ccache=None, rust_sysroot=None):
     _, cpu, config = TARGETS[target]
     text = (NATIVE / 'common.gn').read_text() + '\n' + (NATIVE / config).read_text()
+    if rust_sysroot is not None:
+        rust_sysroot = rust_sysroot.resolve()
+        compiler = rust_sysroot / 'bin' / ('rustc.exe' if os.name == 'nt' else 'rustc')
+        version = subprocess.check_output([str(compiler), '--version'], text=True).strip()
+        if not any(channel in version for channel in ('nightly', 'dev')):
+            raise BuildError('Custom Rust must support nightly features required by Chromium')
+        text += '\nrust_sysroot_absolute = ' + json.dumps(rust_sysroot.as_posix()) + '\n'
+        text += 'rustc_version = ' + json.dumps(version) + '\n'
+        # An explicitly selected custom compiler does not have Chromium's pinned
+        # revision. Avoid cross-version LLVM IR by disabling Rust ThinLTO.
+        text += 'rust_force_head_revision = true\ntoolchain_supports_rust_thin_lto = false\n'
     if target.startswith('macos-'):
         if mac_sdk is None:
             mac_sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
@@ -130,6 +143,9 @@ def gn_args(target, mac_sdk=None):
         if not sdk.is_dir():
             raise BuildError(f'Mac SDK directory does not exist: {sdk}')
         text += f'\ntarget_cpu = "{cpu}"\nmac_sdk_path = {json.dumps(str(sdk))}\n'
+    if ccache:
+        wrapper = tool(ccache, 'ccache')
+        text += f'\ncc_wrapper = {json.dumps(str(wrapper))}\n'
     return text
 
 
@@ -177,7 +193,7 @@ def verify_library(library):
     missing = [name for name in EXTENSION_SIGNATURES if not hasattr(native, name)]
     if missing or not native.supports_upload:
         raise BuildError(f'Native extension ABI is incomplete: {missing}')
-    if native.HitcronetFingerprintVersion() < 1:
+    if native.HitcronetFingerprintVersion() < 2:
         raise BuildError('Native fingerprint patch marker is missing/outdated')
 
 
@@ -189,7 +205,8 @@ def tests(library, output):
     env['HITCRONET_TEST_LIBRARY'] = str(library)
     env['PYTHONPATH'] = str(PROJECT / 'src') + os.pathsep + env.get('PYTHONPATH', '')
     run([sys.executable, '-m', 'pytest', '-q', 'tests/test_integration.py',
-         'tests/test_extensions.py', f'--junitxml={report}'], PROJECT, env=env)
+         'tests/test_extensions.py', 'tests/test_http2.py', 'tests/test_http3.py',
+         f'--junitxml={report}'], PROJECT, env=env)
     suites = ET.parse(report).getroot().iter('testsuite')
     counts = {key: 0 for key in ('tests', 'failures', 'errors', 'skipped')}
     for suite in suites:
@@ -229,14 +246,22 @@ def execute(args):
     if args.command == 'build':
         gn = tool(args.gn, 'gn')
         ninja = tool(args.ninja, 'ninja')
-        text = gn_args(args.target, args.mac_sdk)
+        text = gn_args(args.target, args.mac_sdk, args.ccache, args.rust_sysroot)
         # Check existing arguments before patching source.
         if (output / 'args.gn').exists() and assignments((output / 'args.gn').read_text()) != assignments(text):
             raise BuildError(f'{output}/args.gn differs; select a new --output directory')
         apply_patch(source, data, patch)
         write_args(output, text)
-        run([gn, 'gen', output], source)
-        run([ninja, '-C', output, 'components/cronet:cronet', '-j', args.jobs], source)
+        # Chromium 145's top-level perf groups access uninitialized data_deps
+        # in Cronet-only Linux/Windows builds. Generate our dependency graph
+        # directly; GN records this root for subsequent Ninja regenerations.
+        run([gn, 'gen', output, '--root-target=//components/cronet:cronet'], source)
+        build_env = os.environ.copy()
+        if args.ccache:
+            build_env['CCACHE_COMPILERCHECK'] = 'content'
+            if args.ccache_dir:
+                build_env['CCACHE_DIR'] = str(args.ccache_dir.resolve())
+        run([ninja, '-C', output, 'components/cronet:cronet', '-j', args.jobs], source, env=build_env)
     elif state != 'patched':
         raise BuildError('The test command requires fully patched source')
     library = output / artifact_name(args.target, data['chromium_version'])
@@ -259,9 +284,13 @@ def main():
                         'Linux': 'linux-x64', 'Darwin': 'macos-arm64' if platform.machine() == 'arm64'
                         else 'macos-x64'}.get(platform.system(), 'linux-x64'))
     parser.add_argument('--output', type=Path, help='Build directory (default: SRC/out/HitCronet-TARGET)')
+    parser.add_argument('--ccache', nargs='?', const='ccache', help='Compiler cache executable (opt-in for a new output directory)')
+    parser.add_argument('--ccache-dir', type=Path, help='Per-command compiler cache directory')
     parser.add_argument('--gn', help='Actual GN executable; avoids depot_tools wrapper recursion')
     parser.add_argument('--ninja', help='Actual Ninja executable')
     parser.add_argument('--mac-sdk', type=Path, help='Mac SDK path; defaults to xcrun result')
+    parser.add_argument('--rust-sysroot', type=Path,
+                        help='Explicit custom nightly Rust sysroot; recorded in args.gn')
     parser.add_argument('-j', '--jobs', type=int, default=6)
     parser.add_argument('--test', action='store_true', help='Run real native tests after building')
     parser.add_argument('--dry-run', action='store_true', help='Validate source and print plan without writes')

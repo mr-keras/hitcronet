@@ -1,0 +1,38 @@
+{
+  "server": "aioquic, IPv4 loopback, UDP 18443; HTTPS Alt-Svc discovery on TCP 18443",
+  "certificate": "temporary self-signed localhost/127.0.0.1 certificate",
+  "client_options": {
+    "proxy": "DIRECT",
+    "verify": false,
+    "enable_quic": true
+  },
+  "http3_success": false,
+  "quic_error": "ERR_QUIC_CERT_ROOT_NOT_KNOWN",
+  "note": "QUIC TLS rejected certificate despite verify=False. HTTP responses came from TCP fallback. No system trust store changes were made.",
+  "results": [
+    {
+      "attempt": 1,
+      "status": 200,
+      "protocol": "unknown",
+      "body": "local-tcp-ok"
+    },
+    {
+      "attempt": 2,
+      "status": 200,
+      "protocol": "unknown",
+      "body": "local-tcp-ok"
+    },
+    {
+      "attempt": 3,
+      "status": 200,
+      "protocol": "unknown",
+      "body": "local-tcp-ok"
+    },
+    {
+      "attempt": 4,
+      "status": 200,
+      "protocol": "unknown",
+      "body": "local-tcp-ok"
+    }
+  ]
+}

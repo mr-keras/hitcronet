@@ -183,6 +183,7 @@ class ClientHello:
     signature_algorithms: tuple
     alpn: tuple
     supported_versions: tuple
+    extension_data: tuple = ()
 
     @classmethod
     def from_bytes(cls, records):
@@ -231,7 +232,7 @@ class ClientHello:
             protocols = _Reader(vector(16, 2))
             while protocols.remaining:
                 alpn.append(protocols.vector(1))
-        return cls(version, ciphers, _clean(extensions), groups, points, signatures, tuple(alpn), versions)
+        return cls(version, ciphers, _clean(extensions), groups, points, signatures, tuple(alpn), versions, tuple(extensions.items()))
 
     @property
     def ja3(self):

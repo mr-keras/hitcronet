@@ -1,0 +1,73 @@
+[
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 1,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "seconds": 0.627
+  },
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 2,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "seconds": 0.135
+  },
+  {
+    "url": "https://www.google.com/generate_204",
+    "attempt": 3,
+    "status": 204,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+    "seconds": 0.138
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 1,
+    "error": "Request deadline exceeded",
+    "seconds": 8.004
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 2,
+    "error": "net::ERR_CONNECTION_CLOSED",
+    "seconds": 2.909
+  },
+  {
+    "url": "https://cloudflare-quic.com/cdn-cgi/trace",
+    "attempt": 3,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": null,
+    "server_protocol": [
+      "http=http/2"
+    ],
+    "seconds": 4.247
+  },
+  {
+    "url": "https://curl.se/",
+    "attempt": 1,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\";ma=86400,h3-29=\":443\";ma=86400,h3-27=\":443\";ma=86400",
+    "seconds": 4.336
+  },
+  {
+    "url": "https://curl.se/",
+    "attempt": 2,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\";ma=86400,h3-29=\":443\";ma=86400,h3-27=\":443\";ma=86400",
+    "seconds": 0.305
+  },
+  {
+    "url": "https://curl.se/",
+    "attempt": 3,
+    "status": 200,
+    "protocol": "h2",
+    "alt_svc": "h3=\":443\";ma=86400,h3-29=\":443\";ma=86400,h3-27=\":443\";ma=86400",
+    "seconds": 0.131
+  }
+]
