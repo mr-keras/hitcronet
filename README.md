@@ -932,7 +932,3 @@ python -m pytest -q --ignore=tests/test_11.py
 | [curl-impersonate](https://github.com/lexiforest/curl-impersonate) | 部分 Chrome / Safari 配置模板来源 |
 
 项目元数据声明为 MIT。原生补丁、库和样本数据的第三方归属及许可证分别见 [原生第三方声明](https://github.com/mr-keras/hitcronet/blob/main/native/THIRD_PARTY_NOTICES.txt) 与 [指纹数据第三方声明](https://github.com/mr-keras/hitcronet/blob/main/src/hitcronet/profiles/THIRD_PARTY_NOTICES.txt)。
-
-## v0.1.0 发布验证
-
-本版包含 Windows x64、macOS arm64 平台 wheel 及源码包。Linux x64 提供已测试的原生库；其 manylinux 兼容性尚未验证。Windows 使用独立 nightly Rust 1.102.0，未使用 Chromium 默认 Rust 1.93-dev；原因、正式兼容补丁和全量结果见 [发布验证记录](docs/release-validation.md)。本次发布到 GitHub Release，不代表已上传到 PyPI。

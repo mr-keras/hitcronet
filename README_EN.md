@@ -34,8 +34,7 @@ The actual supported platforms are the wheels published on PyPI. This release pr
 [GitHub Releases](https://github.com/mr-keras/hitcronet/releases/tag/v0.1.0).
 Install a downloaded wheel with `python -m pip install <wheel-path>`. The Linux
 x64 library has passed regression tests, but manylinux compatibility remains
-unverified. Other architectures remain unverified. GitHub release publication
-does not imply that this version has been uploaded to PyPI.
+unverified. Other architectures remain unverified.
 
 ## Quick start
 
@@ -212,11 +211,3 @@ and [`native/README.md`](https://github.com/mr-keras/hitcronet/blob/main/native/
 The native library and profile data retain their respective third-party license
 notices. See `native/THIRD_PARTY_NOTICES.txt` and
 `src/hitcronet/profiles/THIRD_PARTY_NOTICES.txt`.
-
-## v0.1.0 verification
-
-See [release validation](docs/release-validation.md) for complete platform test
-results, wheel installation checks, and limitations. The Windows DLL was built
-with official Rust nightly 1.102.0 using an explicit custom sysroot; the default
-Chromium Rust 1.93-dev failed to link f16 helpers. Four compatibility fixes are
-now part of the pinned patch manifest, rather than temporary edits.
