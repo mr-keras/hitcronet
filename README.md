@@ -184,19 +184,6 @@ from hitcronet import (
 )
 ```
 
-常用对象和入口如下：
-
-| 名称 | 作用 |
-| :-- | :-- |
-| `hitcronet.get/post/put/patch/delete/head/options/request` | 单次同步请求；请求结束自动清理临时客户端，流式响应关闭后清理 |
-| `hitcronet.async_get/async_post/async_put/async_patch/async_delete/async_head/async_options/async_request` | 单次异步请求；返回 awaitable |
-| `hitcronet.Session` / `hitcronet.session` | Requests 风格的长期会话，复用 Cookie、配置和 Cronet Engine |
-| `hitcronet.Client` | 原生同步客户端，支持总超时、下载和 WebSocket |
-| `hitcronet.AsyncClient` | 原生 asyncio 客户端，支持取消、异步流式读取和 WebSocket |
-| `hitcronet.TLSConfig` | TLS 1.2、曲线、ALPS、JA3 / JA4 和扩展 TLS 配置 |
-| `hitcronet.HTTP2Config` | HTTP/2 SETTINGS、窗口更新、伪头顺序和 HEADERS 优先级 |
-| `hitcronet.available_profiles/get_profile/register_profile` | 查询、读取和注册浏览器样本 |
-
 ### 单次同步请求
 
 ```python
