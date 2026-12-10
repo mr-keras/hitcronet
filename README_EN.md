@@ -251,7 +251,7 @@ normal requests retain verification by default.
 Regression results: macOS/Linux 224 passed; Windows 222 passed with two
 POSIX-only exclusions. See [validation](docs/retry-http3-validation.md).
 
-## IP-origin TLS compatibility (0.1.2 development)
+## IP-origin TLS compatibility (0.1.2)
 
 IP-literal URLs omit the HostName SNI extension instead of failing a configured
 profile handshake. Other configured fields keep their order; observed JA3/JA4

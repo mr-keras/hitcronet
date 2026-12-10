@@ -831,7 +831,7 @@ response = requests.get("https://example.com", fingerprint=sample)
 
 可通过 `TLSConfig.from_fingerprint(sample)` 得到可复用的配置。`fingerprint` 与 `tls`、`ja3`、`ja4` 参数互斥。样本中的 User-Agent 仍通过 `user_agent` 显式设置；`fingerprint` 入口配置 TLS，并自动读取可用的 `akamai_text` 作为 HTTP/2 配置。
 
-访问 IP 地址时不会发送域名型 SNI（扩展 0），这一兼容修正从 0.1.2 开发版开始提供。其余指纹字段和顺序保持配置值，但实际 JA3/JA4 会因省略 SNI 改变；域名请求仍发送正常 SNI。[修复验证](docs/sni-http3-fix-20261211.md)。
+访问 IP 地址时不会发送域名型 SNI（扩展 0），这一兼容修正从 0.1.2开始提供。其余指纹字段和顺序保持配置值，但实际 JA3/JA4 会因省略 SNI 改变；域名请求仍发送正常 SNI。[修复验证](docs/sni-http3-fix-20261211.md)。
 
 ## 🛠️ HTTP/2 与扩展 TLS 配置
 
