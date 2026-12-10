@@ -17,6 +17,7 @@ class Response:
         self._content = content
         self.encoding, self.reason, self.protocol = encoding, reason, protocol
         self.history = []
+        self.retry_count = 0
         self._stream = None
         self._consumed = False
         self._close_callback = None

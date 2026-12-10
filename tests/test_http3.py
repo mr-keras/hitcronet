@@ -10,12 +10,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from hitcronet import Client, RequestError
+from hitcronet import AsyncClient, Client, RequestError, requests
 from test_extensions import extended_library, running
 
 
 @contextmanager
-def http3_server(tmp_path):
+def http3_server(tmp_path, *, udp=True):
     from aioquic.asyncio import QuicConnectionProtocol, serve
     from aioquic.h3.connection import H3Connection
     from aioquic.h3.events import DataReceived, HeadersReceived
@@ -81,9 +81,10 @@ def http3_server(tmp_path):
     try:
         configuration = QuicConfiguration(is_client=False, alpn_protocols=['h3'])
         configuration.load_cert_chain(cert_path, key_path)
-        server = asyncio.run_coroutine_threadsafe(serve(
-            '127.0.0.1', tcp.server_port, configuration=configuration,
-            create_protocol=Protocol), loop).result(timeout=5)
+        if udp:
+            server = asyncio.run_coroutine_threadsafe(serve(
+                '127.0.0.1', tcp.server_port, configuration=configuration,
+                create_protocol=Protocol), loop).result(timeout=5)
         with running(tcp):
             yield f'https://127.0.0.1:{tcp.server_port}/', requests
     finally:
@@ -122,3 +123,50 @@ def test_http3_verify_false_isolated(extended_library, tmp_path):
                     verified.get(url)
             assert client.get(url).protocol == 'h3'
         (tmp_path / 'results.json').write_text(json.dumps(results, indent=2) + '\n')
+
+
+def test_http3_async_and_disabled_fallback(extended_library, tmp_path):
+    with http3_server(tmp_path) as (url, received):
+        with Client(extended_library, proxy="DIRECT", verify=False, enable_quic=False) as client:
+            assert client.get(url).content == b"local-tcp-ok"
+            assert client.get(url).protocol == "http/1.1"
+            assert not received
+
+        async def run():
+            async with AsyncClient(extended_library, proxy="DIRECT", verify=False, timeout=3) as client:
+                for _ in range(15):
+                    response = await client.get(url)
+                    if response.protocol == "h3":
+                        break
+                    await asyncio.sleep(0.1)
+                assert response.protocol == "h3"
+                assert response.content == b"local-http3-ok"
+                response = await client.get(url, stream=True)
+                async with response:
+                    assert await response.aread() == b"local-http3-ok"
+                assert received
+
+        asyncio.run(run(), debug=True)
+
+
+def test_http3_requests_session(extended_library, tmp_path):
+    with http3_server(tmp_path) as (url, received):
+        with requests.Session(library_path=extended_library, verify=False, proxy="DIRECT") as session:
+            for _ in range(15):
+                response = session.get(url, timeout=3)
+                if response.raw.response.protocol == "h3":
+                    break
+                time.sleep(0.1)
+            assert response.raw.response.protocol == "h3"
+            assert response.content == b"local-http3-ok"
+            assert received
+
+
+def test_unavailable_http3_falls_back_to_https(extended_library, tmp_path):
+    with http3_server(tmp_path, udp=False) as (url, received):
+        with Client(extended_library, proxy="DIRECT", verify=False, timeout=3) as client:
+            for _ in range(3):
+                response = client.get(url)
+                assert response.content == b"local-tcp-ok"
+                assert response.protocol == "http/1.1"
+            assert not received

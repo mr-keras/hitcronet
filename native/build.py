@@ -206,6 +206,7 @@ def tests(library, output):
     env['PYTHONPATH'] = str(PROJECT / 'src') + os.pathsep + env.get('PYTHONPATH', '')
     run([sys.executable, '-m', 'pytest', '-q', 'tests/test_integration.py',
          'tests/test_extensions.py', 'tests/test_http2.py', 'tests/test_http3.py',
+         'tests/test_retry.py',
          f'--junitxml={report}'], PROJECT, env=env)
     suites = ET.parse(report).getroot().iter('testsuite')
     counts = {key: 0 for key in ('tests', 'failures', 'errors', 'skipped')}

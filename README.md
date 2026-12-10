@@ -52,6 +52,7 @@ Python 代码
 | Cookie | 会话持久化、域名和路径匹配 | `Session.cookies` 使用 RequestsCookieJar；原生客户端使用标准 CookieJar |
 | 重定向 | 历史记录、跳转限制、307/308 请求体回卷 | Requests 入口用 `allow_redirects`；原生客户端用 `follow_redirects` |
 | Requests 兼容 | 请求准备、认证、hooks、重试、自定义适配器 | `PreparedRequest`、Basic / Digest、`Retry`、`mount()` 等 |
+| 请求重试 | 原生同步/异步客户端内置重试策略 | 开发版 0.1.1：`retry=RetryConfig(...)`，默认关闭；Requests 使用 `HTTPAdapter(max_retries=...)` |
 | 超时与清理 | 超时、取消、重复关闭、Engine 复用 | Requests 入口按阶段超时；`Client` / `AsyncClient` 按总时间超时 |
 | 代理 | HTTP、HTTPS、SOCKS5、SOCKS5h、显式直连 | `Session(proxy=...)`、`session.proxies`、请求级 `proxies`；HTTP 认证、CONNECT、SOCKS5 认证已实测，HTTPS 代理传输未单独验证 |
 | 证书验证 | 默认验证、显式关闭验证 | `verify=False`；自定义 CA 和客户端证书通过 Requests 标准传输处理 |
@@ -72,18 +73,18 @@ Python 代码
 | 能力 | hitcronet | requests | aiohttp | httpx | pycurl | curl_cffi |
 | :-- | :--: | :--: | :--: | :--: | :--: | :--: |
 | HTTP/2 | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ |
-| HTTP/3 | ☑️¹ | ❌ | ❌ | ❌ | ☑️² | ✅³ |
+| HTTP/3 | ✅¹ | ❌ | ❌ | ❌ | ☑️² | ✅³ |
 | 同步 API | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ |
 | 异步 API | ✅ | ❌ | ✅ | ✅ | ❌ | ✅ |
 | WebSocket | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ |
-| 原生重试 | ❌⁴ | ❌ | ❌ | ❌ | ❌ | ✅⁵ |
+| 内置请求重试 | ✅⁴ | ☑️ | ❌ | ☑️ | ❌ | ✅⁵ |
 | TLS 指纹 / 浏览器样本 | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | 速度（定性） | 🐇🐇 | 🐇 | 🐇🐇 | 🐇🐇 | 🐇🐇 | 🐇🐇 |
 
-¹ hitcronet 的 HTTP/3 依赖 Cronet QUIC、服务端和网络 UDP 通路；当前已验证本地 HTTP/3，公网环境仍取决于 UDP 可达性。启用原始 TLS 指纹或 HTTP/2 指纹时会关闭 QUIC。<br>
+¹ hitcronet 的 HTTP/3 依赖 Cronet QUIC、服务端和网络 UDP 通路；已验证同步、异步、Requests Session、流式读取和 UDP 不通时的 HTTPS 回退；公网环境仍取决于 UDP 可达性。启用原始 TLS 指纹或 HTTP/2 指纹时会关闭 QUIC。<br>
 ² pycurl 的 HTTP/3 取决于 libcurl 的编译后端和运行时 TLS / QUIC 依赖。<br>
 ³ curl_cffi 的 HTTP/3 也取决于其发布版本、底层 curl 构建和目标环境。<br>
-⁴ hitcronet 的 `HTTPAdapter(max_retries=Retry(...))` 提供 Requests / urllib3 层重试；这不是 Cronet 内部的原生重试。<br>
+⁴ 开发版 0.1.1 的 `Client` / `AsyncClient` 内置 `RetryConfig`，支持退避、Retry-After、方法限制和总截止时间；Requests 入口沿用 `HTTPAdapter(max_retries=Retry(...))`。这些是客户端请求重试，不是修改 Cronet 的内部重试。requests 需要配置 Adapter；httpx 传输层的 retries 主要针对连接失败。<br>
 ⁵ curl_cffi 的重试能力以其当前版本和接口为准，接入前仍应按实际版本测试。<br>
 
 速度图标只是工程取舍的快速提示：hitcronet、httpx、pycurl、curl_cffi 都可能受 DNS、代理、连接复用、HTTP/2 协商、TLS 握手和响应体大小影响，不能用图标替代基准测试。
@@ -198,6 +199,32 @@ from hitcronet import (
 | `available_profiles()` / `get_profile()` / `register_profile()` | 查询、读取和注册浏览器样本 |
 
 同步和异步入口均支持 GET、POST、PUT、PATCH、DELETE、HEAD、OPTIONS，也可用 `request()` / `async_request()` 指定方法。以上对象均可从 `hitcronet` 导入。
+
+### 内置请求重试（开发版 0.1.1）
+
+PyPI 0.1.0 尚无 `RetryConfig`。以下接口属于当前源码的 0.1.1 开发版本；[三平台回归记录](docs/retry-http3-validation.md)。
+
+```python
+from hitcronet import Client, AsyncClient, RetryConfig
+
+retry = RetryConfig(max_retries=3, backoff_factor=0.5, max_delay=10)
+with Client(retry=retry, timeout=30) as client:
+    response = client.get("https://example.com/api")
+    print(response.status_code, response.retry_count)
+    response = client.get("https://example.com/api", retry=None)  # 此次关闭重试
+
+async def fetch():
+    async with AsyncClient(retry=retry, timeout=30) as client:
+        return await client.get("https://example.com/api")
+```
+
+默认不重试；传入 `RetryConfig()` 后最多额外尝试 3 次。默认只重放 GET、HEAD、OPTIONS、PUT、DELETE，针对 429、502、503、504 和明确的临时网络错误。POST/PATCH 需显式加入 `allowed_methods`；仅在业务能安全重放时开启。证书错误、主动取消和参数错误不会重试。
+
+退避为 0.5、1、2…秒，最多 `max_delay`；`Retry-After` 支持秒数或 HTTP 日期，也受上限和总超时约束。`Client` / `AsyncClient` 的总超时覆盖重试、等待及重定向。关闭客户端会中断等待，异步等待可取消且不阻塞事件循环。状态码重试耗尽返回最后一次响应，由 `raise_for_status()` 决定是否抛错；网络重试耗尽抛最后一次网络错误。
+
+上传重试从原始文件位置回卷。流式响应交给调用方后不再重试读取错误，避免重复交付已消费的数据。重试次数不计为重定向历史，同一次请求的重定向共享重试预算。
+
+HTTP/3 无需新增依赖，平台库已包含 QUIC。重复请求可经服务端 `Alt-Svc` 自动切到 `h3`；第一条请求可能仍为 HTTPS。`enable_quic=False` 强制禁用，UDP 不可用时回退 HTTPS。真实站点默认保持证书验证；本地自签名测试才显式使用 `verify=False`。TLS 原始指纹或 HTTP/2 定制会关闭 QUIC。
 
 ### 单次同步请求
 

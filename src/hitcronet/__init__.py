@@ -13,6 +13,7 @@ from .exceptions import (
 )
 from .response import Response
 from .tls import TLSConfig
+from .retry import RetryConfig
 from .fingerprint import JA3Fingerprint, JA4Fingerprint, ClientHello
 from .websocket import WebSocket, AsyncWebSocket, WebSocketError, WebSocketClosed
 from . import requests
@@ -21,7 +22,7 @@ from .profiles import available_profiles, get_profile, register_profile
 __all__ = [
     "Client", "AsyncClient", "Response", "HitCronetError", "InitializationError",
     "ClientClosedError", "RequestError", "RequestTimeout", "RequestCancelled",
-    "TooManyRedirects", "HTTPError", "TLSConfig", "requests",
+    "TooManyRedirects", "HTTPError", "TLSConfig", "RetryConfig", "requests",
     "WebSocket", "AsyncWebSocket", "WebSocketError", "WebSocketClosed",
     "JA3Fingerprint", "JA4Fingerprint", "ClientHello",
     "available_profiles", "get_profile",

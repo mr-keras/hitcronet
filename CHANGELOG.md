@@ -1,5 +1,11 @@
 # Changelog / 更新日志
 
+## v0.1.1 — 开发中 / Unreleased
+
+- `Client` / `AsyncClient` 增加可配置请求重试、退避和 Retry-After；保留总超时、取消与上传回卷语义。
+- 增加 HTTP/3 异步、Requests Session、流式及 UDP 不可用时回退验证。
+- API/测试更新复用已验证原生库，不改动 Cronet 内部重试。
+
 ## v0.1.0 — 2026-12-10
 
 - 首次 GitHub 版本：Windows x64 与 macOS arm64 平台 wheel、Linux x64 原生库和源码包。

@@ -211,3 +211,42 @@ and [`native/README.md`](https://github.com/mr-keras/hitcronet/blob/main/native/
 The native library and profile data retain their respective third-party license
 notices. See `native/THIRD_PARTY_NOTICES.txt` and
 `src/hitcronet/profiles/THIRD_PARTY_NOTICES.txt`.
+
+## Built-in retries (0.1.1 development)
+
+`RetryConfig` is available in the current source tree; PyPI 0.1.0 does not yet
+include it. Retries are disabled by default. Configure the native sync and async
+clients explicitly:
+
+```python
+from hitcronet import Client, RetryConfig
+
+with Client(retry=RetryConfig(max_retries=3, backoff_factor=0.5), timeout=30) as client:
+    response = client.get("https://example.com/api")
+    print(response.status_code, response.retry_count)
+```
+
+`AsyncClient` accepts the same policy. `retry=None` on a request disables it.
+The budget counts additional attempts across redirect hops. The default methods
+are GET, HEAD, OPTIONS, PUT and DELETE; default statuses are 429, 502, 503 and 504.
+Only recognized transient transport errors are retried; certificate errors and
+explicit cancellation stop immediately. POST/PATCH require explicit opt-in via
+`allowed_methods` and an application-safe replay contract.
+
+Backoff and Retry-After (seconds or HTTP date) are bounded by `max_delay` and the
+native client's total deadline. Async backoff is cancellable; closing the client
+interrupts waiting. Uploads rewind to their original position. After handing a
+streaming response to the caller, body errors are never replayed. Exhausted
+status retries return the final response; exhausted transport retries raise the
+last error. Requests-style APIs retain their existing urllib3 Retry adapter.
+These policies do not change Cronet's internal retry behavior.
+
+HTTP/3 is included in the bundled libraries and tested with Client, AsyncClient,
+Requests Session, streaming, and HTTPS fallback when UDP is unavailable. QUIC
+negotiation uses server Alt-Svc information, so the first response may use HTTPS.
+`enable_quic=False` disables it. Raw TLS or custom HTTP/2 fingerprints disable
+QUIC. Self-signed local tests explicitly disable certificate verification;
+normal requests retain verification by default.
+
+Regression results: macOS/Linux 224 passed; Windows 222 passed with two
+POSIX-only exclusions. See [validation](docs/retry-http3-validation.md).

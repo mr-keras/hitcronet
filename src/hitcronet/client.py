@@ -15,7 +15,8 @@ from ._native import Native
 from ._request import Request
 from ._body import encode_body
 from ._cookies import Cookies
-from .exceptions import ClientClosedError, InitializationError, RequestCancelled, RequestTimeout, TooManyRedirects
+from .exceptions import ClientClosedError, InitializationError, RequestCancelled, RequestError, RequestTimeout, TooManyRedirects
+from .retry import retry_config
 from .tls import TLSConfig
 
 _DEFAULT = object()
@@ -106,6 +107,7 @@ class _Core:
         self._requests = set()
         self._websockets = set()
         self._closing = self._closed = False
+        self.closing_event = threading.Event()
         params = None
         started = False
         try:
@@ -187,6 +189,7 @@ class _Core:
                 if self._closed:
                     return
                 self._closing = True
+                self.closing_event.set()
                 requests = tuple(self._requests)
                 sockets = tuple(self._websockets)
             for socket in sockets:
@@ -221,7 +224,8 @@ class Client:
                  enable_http2=True, enable_brotli=True, buffer_size=65536,
                  follow_redirects=True, max_redirects=10, cookies=None,
                  proxy=None, verify=True, tls=None, ja3=None, ja4=None, fingerprint=None,
-                 profile=None, http2=None, base_url=None, random=False):
+                 profile=None, http2=None, base_url=None, random=False, retry=None):
+        self.retry = retry_config(retry)
         from .profiles import resolve_profile
         profile = resolve_profile(profile, random=random)
         self.profile = profile
@@ -307,17 +311,29 @@ class Client:
 
     def request(self, method, url, *, headers=None, timeout=_DEFAULT,
                 follow_redirects=None, max_redirects=None, data=None, json=None,
-                files=None, cookies=None, stream=False, params=None):
+                files=None, cookies=None, stream=False, params=None, retry=_DEFAULT):
         url = self._request_url(url, params)
         transaction = _Transaction(self, method, url, headers, timeout, follow_redirects,
-                                   max_redirects, data, json, files, cookies, stream)
+                                   max_redirects, data, json, files, cookies, stream, retry)
         request = None
         try:
             while True:
                 request = transaction.start()
-                response = (request.ready if stream else request.future).result()
-                if transaction.accept(response):
-                    return response
+                try:
+                    response = (request.ready if stream else request.future).result()
+                except RequestError as error:
+                    delay = transaction.retry_delay(error=error)
+                    if delay is None:
+                        raise
+                else:
+                    if not transaction.accept(response):
+                        continue
+                    response.retry_count = transaction.retries
+                    delay = transaction.retry_delay(response=response)
+                    if delay is None:
+                        return response
+                    response.close()
+                transaction.wait_retry(delay)
         except BaseException:
             if request is not None:
                 request.cancel()
@@ -393,12 +409,12 @@ class AsyncClient(Client):
 
     async def request(self, method, url, *, headers=None, timeout=_DEFAULT,
                       follow_redirects=None, max_redirects=None, data=None, json=None,
-                      files=None, cookies=None, stream=False, params=None):
+                      files=None, cookies=None, stream=False, params=None, retry=_DEFAULT):
         url = self._request_url(url, params)
         # Encoding a multipart file may touch disk; keep it off the event loop.
         preparation = asyncio.create_task(asyncio.to_thread(
             _Transaction, self, method, url, headers, timeout, follow_redirects,
-            max_redirects, data, json, files, cookies, stream))
+            max_redirects, data, json, files, cookies, stream, retry))
         try:
             transaction = await asyncio.shield(preparation)
         except asyncio.CancelledError:
@@ -409,9 +425,21 @@ class AsyncClient(Client):
             while True:
                 request = transaction.start()
                 future = asyncio.wrap_future(request.ready if stream else request.future)
-                response = await asyncio.shield(future)
-                if transaction.accept(response):
-                    return response
+                try:
+                    response = await asyncio.shield(future)
+                except RequestError as error:
+                    delay = transaction.retry_delay(error=error)
+                    if delay is None:
+                        raise
+                else:
+                    if not transaction.accept(response):
+                        continue
+                    response.retry_count = transaction.retries
+                    delay = transaction.retry_delay(response=response)
+                    if delay is None:
+                        return response
+                    await response.aclose()
+                await transaction.await_retry(delay)
         except BaseException:
             if request is not None:
                 request.cancel()
@@ -508,10 +536,12 @@ class _Transaction:
     """Shared redirect policy for sync and async, one deadline across all hops."""
 
     def __init__(self, client, method, url, headers, timeout, follow, maximum,
-                 data, json, files, cookies, stream):
+                 data, json, files, cookies, stream, retry=_DEFAULT):
         _text(method, "method")
         _text(url, "url")
         self.client, self.method, self.url = client, method.upper(), url
+        self.retry = client.retry if retry is _DEFAULT else retry_config(retry)
+        self.retries = 0
         self.headers = _headers(headers)
         names = {name.lower() for name, _ in self.headers}
         self.headers = tuple(pair for pair in client.headers if pair[0].lower() not in names) + self.headers
@@ -551,6 +581,45 @@ class _Transaction:
             headers += (("Cookie", cookie),)
         return self.client._prepare(self.method, self.url, headers, remaining, False,
                                     self.maximum, self.body, self.stream, merge_defaults=False)
+
+    def retry_delay(self, *, response=None, error=None):
+        if self.retries >= self.retry.max_retries or self.method not in self.retry.allowed_methods:
+            return None
+        if error is not None:
+            # Retry only recognized transient net errors. Certificate failures,
+            # explicit cancellation, validation errors and local deadlines stop.
+            if isinstance(error, (RequestCancelled, TooManyRedirects)) or error.internal_code not in (
+                    -21, -100, -101, -102, -103, -104, -105, -106, -118):
+                return None
+        elif response.status_code not in self.retry.status_codes:
+            return None
+        self.retries += 1
+        return self.retry.delay(self.retries, response.get_header("retry-after") if response else None)
+
+    def retry_wait_time(self, delay):
+        if self.client.is_closed:
+            raise RequestCancelled("Client closed during retry", url=self.url)
+        if self.deadline is not None:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise RequestTimeout("Request deadline exceeded during retry", url=self.url)
+            return min(delay, remaining)
+        return delay
+
+    def wait_retry(self, delay):
+        duration = self.retry_wait_time(delay)
+        if self.client._core.closing_event.wait(duration):
+            raise RequestCancelled("Client closed during retry", url=self.url)
+        self.retry_wait_time(0)
+
+    async def await_retry(self, delay):
+        end = time.monotonic() + self.retry_wait_time(delay)
+        while True:
+            remaining = end - time.monotonic()
+            self.retry_wait_time(0)
+            if remaining <= 0:
+                return
+            await asyncio.sleep(min(remaining, 0.1))
 
     def accept(self, response):
         self.client._cookies.extract(response)
