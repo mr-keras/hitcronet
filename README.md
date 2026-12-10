@@ -184,6 +184,21 @@ from hitcronet import (
 )
 ```
 
+常用对象和入口如下：
+
+| 名称 | 作用 |
+| :-- | :-- |
+| `hitcronet.get()` / `post()` 等 | 单次同步请求，自动管理临时会话 |
+| `hitcronet.async_get()` / `async_post()` 等 | 单次异步请求，使用 `await` 获取响应 |
+| `hitcronet.Session` / `session()` | Requests 风格的长期会话，复用 Cookie、配置和 Engine |
+| `hitcronet.Client` | 原生同步客户端，支持下载和 WebSocket |
+| `hitcronet.AsyncClient` | asyncio 客户端，支持取消、异步流式读取和 WebSocket |
+| `hitcronet.TLSConfig` | TLS、JA3 / JA4 和扩展握手配置 |
+| `hitcronet.HTTP2Config` | SETTINGS、窗口更新、伪头顺序和 HEADERS 优先级 |
+| `available_profiles()` / `get_profile()` / `register_profile()` | 查询、读取和注册浏览器样本 |
+
+同步和异步入口均支持 GET、POST、PUT、PATCH、DELETE、HEAD、OPTIONS，也可用 `request()` / `async_request()` 指定方法。以上对象均可从 `hitcronet` 导入。
+
 ### 单次同步请求
 
 ```python
