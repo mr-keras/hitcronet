@@ -250,3 +250,12 @@ normal requests retain verification by default.
 
 Regression results: macOS/Linux 224 passed; Windows 222 passed with two
 POSIX-only exclusions. See [validation](docs/retry-http3-validation.md).
+
+## IP-origin TLS compatibility (0.1.2 development)
+
+IP-literal URLs omit the HostName SNI extension instead of failing a configured
+profile handshake. Other configured fields keep their order; observed JA3/JA4
+naturally changes when SNI is omitted. Hostname requests retain SNI and default
+certificate verification remains enforced. The localhost HTTP/3 comparison
+issue was traced to an IPv4-only UDP test peer: listening on both loopback
+families restores HTTP/3 negotiation. See [fix validation](docs/sni-http3-fix-20261211.md).

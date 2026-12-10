@@ -1,5 +1,7 @@
 # Windows x64 验证 / Verification — 2026-12-10
 
+> 最新源码库：0.1.2 开发版（2026-12-11）已修复 IP profile 的 SNI 兼容问题并重建三平台库。当前库哈希及回归结果见 [修复验证](../../../docs/sni-http3-fix-20261211.md)；下文保留早期构建的历史记录。
+
 Chromium **145.0.7632.218** 已在 Windows x64 实际编译，DLL SHA-256：
 
 `3eaa3f99e79cd64b46df39195a6003a204ffae3f0c8f5513efab4ee997da796f`

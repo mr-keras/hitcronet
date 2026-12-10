@@ -1,5 +1,7 @@
 # Linux x64 全量回归（2026-12-10）
 
+> 最新源码库：0.1.2 开发版（2026-12-11）已修复 IP profile 的 SNI 兼容问题并重建三平台库。当前库哈希及回归结果见 [修复验证](../../../docs/sni-http3-fix-20261211.md)；下文保留早期构建的历史记录。
+
 结果：**199 passed、0 failures、0 errors、0 skipped，49.17 秒**。
 
 使用当前本地工作树和真实 Linux x64 Cronet 动态库运行整个 pytest 测试目录，覆盖 C ABI、同步/异步客户端、Requests 兼容层、上传、流式读取、超时、取消、代理认证、WS/WSS、TLS/JA3/JA4、HTTP/2、HTTP/3 及原生构建工具。

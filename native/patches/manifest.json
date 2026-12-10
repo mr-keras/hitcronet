@@ -3,7 +3,7 @@
   "chromium_revision": "d864cf709544129e9a4f101247d08628a864dcc5",
   "boringssl_revision": "c88440cb71fa8bd7d758f6bd4fe14541acc81bdd",
   "patch": "0001-hitcronet-145.patch",
-  "patch_sha256": "ce338ee5aec27c8ffb247120f9b0f29345ce939100e3337ca35ac690c774eaec",
+  "patch_sha256": "40a4c9d845e9738a06bb44c8c4e76137722b69b4c19a591765fa901b5b1868fc",
   "files": [
     {
       "path": "components/cronet/BUILD.gn",
@@ -213,7 +213,7 @@
     {
       "path": "third_party/boringssl/src/ssl/extensions.cc",
       "before_sha256": "dbc49cfa61a4d4365107785e4e5b1a250da15185bc53366b7c2a891432b06a93",
-      "after_sha256": "4c7a506ec6c71b2160172f9e498e21aaf9e449d1fc46f6aba061988ab645b9b9"
+      "after_sha256": "04df1d3229ac9df0ee2516bb7a94d7eec79608eeec1747ba9343a32ed2523e3e"
     },
     {
       "path": "third_party/boringssl/src/ssl/handshake_client.cc",

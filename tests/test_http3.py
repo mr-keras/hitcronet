@@ -15,7 +15,7 @@ from test_extensions import extended_library, running
 
 
 @contextmanager
-def http3_server(tmp_path, *, udp=True):
+def http3_server(tmp_path, *, udp=True, hostname='127.0.0.1'):
     from aioquic.asyncio import QuicConnectionProtocol, serve
     from aioquic.h3.connection import H3Connection
     from aioquic.h3.events import DataReceived, HeadersReceived
@@ -77,20 +77,35 @@ def http3_server(tmp_path, *, udp=True):
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
-    server = None
+    servers = []
     try:
         configuration = QuicConfiguration(is_client=False, alpn_protocols=['h3'])
         configuration.load_cert_chain(cert_path, key_path)
         if udp:
-            server = asyncio.run_coroutine_threadsafe(serve(
-                '127.0.0.1', tcp.server_port, configuration=configuration,
-                create_protocol=Protocol), loop).result(timeout=5)
+            async def start():
+                servers.append(await serve(
+                    '127.0.0.1', tcp.server_port, configuration=configuration,
+                    create_protocol=Protocol))
+                if hostname == 'localhost':
+                    # localhost can resolve to ::1 first. Serve QUIC on that
+                    # address as well instead of accidentally testing a closed
+                    # IPv6 port while HTTPS falls back to IPv4.
+                    import errno
+                    try:
+                        servers.append(await serve(
+                            '::1', tcp.server_port, configuration=configuration,
+                            create_protocol=Protocol))
+                    except OSError as error:
+                        if error.errno not in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+                            raise
+            asyncio.run_coroutine_threadsafe(start(), loop).result(timeout=5)
         with running(tcp):
-            yield f'https://127.0.0.1:{tcp.server_port}/', requests
+            yield f'https://{hostname}:{tcp.server_port}/', requests
     finally:
-        if server is not None:
+        if servers:
             async def close():
-                server.close()
+                for server in servers:
+                    server.close()
                 await asyncio.sleep(0)
             asyncio.run_coroutine_threadsafe(close(), loop).result(timeout=5)
         loop.call_soon_threadsafe(loop.stop)
@@ -170,3 +185,18 @@ def test_unavailable_http3_falls_back_to_https(extended_library, tmp_path):
                 assert response.content == b"local-tcp-ok"
                 assert response.protocol == "http/1.1"
             assert not received
+
+
+def test_http3_localhost_dual_stack(extended_library, tmp_path):
+    with http3_server(tmp_path, hostname='localhost') as (url, received):
+        with Client(extended_library, proxy='DIRECT', verify=False, timeout=3) as client:
+            protocols = []
+            for _ in range(15):
+                response = client.get(url)
+                protocols.append(response.protocol)
+                if response.protocol == 'h3':
+                    break
+                time.sleep(0.1)
+            assert response.protocol == 'h3', protocols
+            assert response.content == b'local-http3-ok'
+            assert received

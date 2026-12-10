@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-11",
+  "version": "0.1.2",
+  "published": false,
+  "chromium_version": "145.0.7632.218",
+  "patch_sha256": "40a4c9d845e9738a06bb44c8c4e76137722b69b4c19a591765fa901b5b1868fc",
+  "files": 53,
+  "libraries": {
+    "macos-arm64": {
+      "path": "src/hitcronet/_lib/macos-arm64/libcronet.145.0.7632.218.dylib",
+      "sha256": "294745a5707cd68af060ad62e2e5ee832e44e76d3782b1219b2b0a65fd027b60",
+      "tests": {
+        "tests": 230,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "linux-x64": {
+      "path": "src/hitcronet/_lib/linux-x64/libcronet.145.0.7632.218.so",
+      "sha256": "230e37dba48f2b26872cb7ee11f1af9287776cf195f38ebf16564caf4d03de7e",
+      "tests": {
+        "tests": 230,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "windows-x64": {
+      "path": "src/hitcronet/_lib/windows-x64/cronet.145.0.7632.218.dll",
+      "sha256": "3d46c1f292c41b7f282bea3104b2640088b6c6cf152a4bc48ca47353a1390d16",
+      "tests": {
+        "tests": 230,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2
+      }
+    }
+  }
+}

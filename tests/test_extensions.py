@@ -390,6 +390,48 @@ def test_sample_fingerprint_https(extended_library, sample_tls, secure_server, t
         assert response.status_code == 200
 
 
+@pytest.mark.parametrize('profile', ['chrome142', 'chrome158'])
+@pytest.mark.parametrize('hostname', ['127.0.0.1', 'localhost'])
+def test_profile_sni_matches_origin(extended_library, secure_server, tls_context, profile, hostname):
+    observed = []
+    tls_context.set_servername_callback(lambda _socket, name, _context: observed.append(name))
+    url = f'https://{hostname}:{secure_server}/'
+    with Client(extended_library, profile=profile, proxy='DIRECT', verify=False, timeout=3) as client:
+        assert client.get(url).status_code == 200
+    assert observed
+    assert observed[-1] == (None if hostname == '127.0.0.1' else 'localhost')
+    # Omitting SNI for an IP must not also bypass certificate verification.
+    with Client(extended_library, profile=profile, proxy='DIRECT', timeout=3) as verified:
+        with pytest.raises(RequestError):
+            verified.get(url)
+
+
+def test_ip_profile_omits_only_sni_on_wire(extended_library):
+    from hitcronet import get_profile
+    hellos = []
+
+    class HelloHandler(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(3)
+            records, handshake = b'', b''
+            while len(handshake) < 4 or len(handshake) < 4 + int.from_bytes(handshake[1:4], 'big'):
+                header = read_exact(self.rfile, 5)
+                payload = read_exact(self.rfile, int.from_bytes(header[3:5], 'big'))
+                records += header + payload
+                handshake += payload
+            hellos.append(ClientHello.from_bytes(records))
+
+    with running(SocksServer(('127.0.0.1', 0), HelloHandler)) as server:
+        with Client(extended_library, profile='chrome142', proxy='DIRECT', timeout=3) as client:
+            with pytest.raises(RequestError):
+                client.get(f'https://127.0.0.1:{server.server_address[1]}/')
+    assert hellos
+    raw = get_profile('chrome142')['ja3_text'].split(',')
+    raw[2] = '-'.join(value for value in raw[2].split('-') if value != '0')
+    for hello in hellos:
+        assert hello.ja3.text == ','.join(raw)
+
+
 @pytest.mark.parametrize('api', ['client', 'async', 'session', 'requests'])
 @pytest.mark.parametrize('use_profile', [False, True])
 def test_simple_fingerprint_api(extended_library, secure_server, api, use_profile):
