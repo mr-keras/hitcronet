@@ -1,6 +1,6 @@
 # 内置重试与 HTTP/3 验证（2026-12-11）
 
-本次为 0.1.1 开发版本，尚未发布到 PyPI。复用 v0.1.0 的原生库；新增功能位于 Python 原生客户端，不改动 Chromium/BoringSSL 源码或 Cronet 的内部重试机制。
+本次为 0.1.1 版本。Requests 兼容接口及强制依赖保持不变。复用 v0.1.0 的原生库；新增功能位于 Python 原生客户端，不改动 Chromium/BoringSSL 源码或 Cronet 的内部重试机制。
 
 | 平台 | 完整回归 | 时间 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 - HTTP/3：同步、异步、Requests Session、异步流式；关闭 QUIC 时仅使用 HTTPS；Alt-Svc 宣告但 UDP 不可用时回退 HTTPS。
 - 自签名测试显式 `verify=False`，另一默认验证引擎仍拒绝同一证书。
 
-这些测试没有验证公网 UDP 可达性，也不意味着原始 TLS/HTTP2 指纹可以和 QUIC 同时生效。0.1.1 macOS wheel 已构建并通过 `twine check`；本次未发布新版。
+这些测试没有验证公网 UDP 可达性，也不意味着原始 TLS/HTTP2 指纹可以和 QUIC 同时生效。0.1.1 macOS wheel 已构建并通过 `twine check`；平台包通过安装检查后发布到 PyPI 和 GitHub Release。
 
 ## 报告
 

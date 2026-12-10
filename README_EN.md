@@ -212,11 +212,11 @@ The native library and profile data retain their respective third-party license
 notices. See `native/THIRD_PARTY_NOTICES.txt` and
 `src/hitcronet/profiles/THIRD_PARTY_NOTICES.txt`.
 
-## Built-in retries (0.1.1 development)
+## Built-in retries (0.1.1)
 
-`RetryConfig` is available in the current source tree; PyPI 0.1.0 does not yet
-include it. Retries are disabled by default. Configure the native sync and async
-clients explicitly:
+`RetryConfig` is available from version 0.1.1. Upgrade older installations to
+use it. Requests compatibility and its required dependency are retained. Retries
+are disabled by default. Configure the native sync and async clients explicitly:
 
 ```python
 from hitcronet import Client, RetryConfig
