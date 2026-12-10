@@ -10,7 +10,7 @@
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://github.com/mr-keras/hitcronet/blob/main/pyproject.toml)
 [![Cronet](https://img.shields.io/badge/Cronet-145.0.7632.218-4285F4?logo=googlechrome&logoColor=white)](https://github.com/mr-keras/hitcronet/blob/main/native/README.md)
 [![License](https://img.shields.io/badge/License-MIT-green)](https://github.com/mr-keras/hitcronet/blob/main/pyproject.toml)
-[![Platform](https://img.shields.io/badge/已验证-macOS%20arm64-000000?logo=apple&logoColor=white)](https://github.com/mr-keras/hitcronet/blob/main/native/macos/verification/full-regression-20261209.xml)
+[![已验证平台：Linux x64、macOS arm64、Windows x64](https://img.shields.io/badge/已验证-Linux%20x64%20%7C%20macOS%20arm64%20%7C%20Windows%20x64-2ea44f)](https://github.com/mr-keras/hitcronet/blob/main/docs/release-validation.md)
 [![GitHub stars](https://img.shields.io/github/stars/mr-keras/hitcronet?style=flat&logo=github)](https://github.com/mr-keras/hitcronet/stargazers)
 
 [安装](#-安装) · [English](https://github.com/mr-keras/hitcronet/blob/main/README_EN.md) · [快速开始](#-快速开始) · [功能支持](#-功能支持一览) · [指纹配置](#-浏览器样本与指纹配置) · [测试](#-生命周期与测试) · [常见问题](#-常见问题)
