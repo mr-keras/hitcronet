@@ -1,6 +1,6 @@
 {
   "date": "2026-12-11",
-  "release_status": "release-validated",
+  "release_status": "published",
   "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
   "excluded_manual_probe": "tests/test_11.py",
   "platforms": {
@@ -56,5 +56,16 @@
       "release_junit": "native/windows/verification/release-0.1.3-full.xml"
     }
   },
-  "version": "0.1.3"
+  "version": "0.1.3",
+  "source_commit": "77ca50b",
+  "release_tag": "v0.1.3",
+  "github_release": "https://github.com/mr-keras/hitcronet/releases/tag/v0.1.3",
+  "pypi": "https://pypi.org/project/hitcronet/0.1.3/",
+  "published_artifact_sha256": {
+    "hitcronet-0.1.3-linux-x64-native.tar.gz": "d0bb8d255d32bb09a3d2141db2be18f841a82598cbfa153ca5938a11ea471303",
+    "hitcronet-0.1.3-py3-none-macosx_12_0_arm64.whl": "1012af0aed8d003c8908339e4d265477168ce0dcd0e952c01519d4362b126b0e",
+    "hitcronet-0.1.3-py3-none-win_amd64.whl": "b5cf305c0ed314a2f06b4075b157876b1dbfb7cdf6f4ac5b2ced1d98f12ad8b8",
+    "hitcronet-0.1.3-verification.zip": "aa66bb79b769659634f8836ff79c59623f74fa94a304fb7e3b3ef243e486f70e",
+    "hitcronet-0.1.3.tar.gz": "e376216b86e0f4b387e98fcfd21fa93de850aa187b456092e07af06403d0b2a7"
+  }
 }

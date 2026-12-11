@@ -53,3 +53,11 @@ HITCRONET_TEST_LIBRARY=/absolute/path/to/built/library python -m pytest -q -ra -
 ```
 
 Windows 使用 PowerShell 设置环境变量；原生构建需要相应工具链参数，见 [构建指南](../native/README.md)。Windows 的两项 POSIX 进程字节解码测试按平台跳过，不计作已验证的 Windows 功能。
+
+## 发布结果
+
+2026-12-11 已发布 [GitHub Release v0.1.3](https://github.com/mr-keras/hitcronet/releases/tag/v0.1.3) 和 [PyPI 0.1.3](https://pypi.org/project/hitcronet/0.1.3/)。发布标签指向源码提交 `77ca50b`。
+
+GitHub 的 6 项资产和 PyPI 的 3 项文件均按远端 SHA-256 与本地产物逐一核对通过。TestPyPI 安装测试通过；正式 PyPI 重新下载 macOS wheel 后，原生库自动发现、v3 标记和本地 Chrome profile HTTP/3 冒烟通过。Windows wheel 在 Windows 构建机安装并完成相同 HTTP/3 冒烟。Linux 仅提供原生库归档，未发布 Linux PyPI wheel。
+
+完整产物 SHA-256 见 Release 的 `SHA256SUMS.txt`，并记录于 [验证摘要](../native/quic-profile-validation-20261211.json)。
