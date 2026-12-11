@@ -1,5 +1,15 @@
 # Changelog / 更新日志
 
+## v0.1.3 — 2026-12-11
+
+- HTTP/3 支持应用 TLS profile 的 TLS 1.3 密码套件、曲线、key share 与签名算法；保留 h3 ALPN 和 QUIC transport parameters。
+- 加入 QUIC ClientHello 抓包回归，覆盖 Chrome/Safari profile、IP/域名、同步/异步、Session 与 TCP 回退。
+- 从 profile 的 groups 派生默认 QUIC key share 时，为混合曲线提供 X25519 兼容 share；明确指定 key_shares 时保留用户顺序。
+- 提前拒绝 key shares 与 groups 顺序冲突的配置；签名算法 GREASE 使用独立随机槽，按连接生成。
+- HTTP/2 SETTINGS 与 QUIC transport parameters / HTTP/3 SETTINGS 仍为不同配置面，未宣称完全浏览器仿真。
+- 补齐 Windows 快照 tasklist 分支测试，覆盖空闲、Ninja/Siso、大小写及命令失败。
+
+
 ## v0.1.2 — 2026-12-11
 
 - 修复 TLS profile 访问 IP 地址因 SNI 不可用而握手失败；仅省略域名型 SNI，保留其他扩展和默认的证书验证。

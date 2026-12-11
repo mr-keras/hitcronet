@@ -201,7 +201,8 @@ def test_profile_registration_and_extra_tls_fields(tmp_path):
             register_profile('test-sample', profile)
     finally:
         _registered.pop('test-sample', None)
-    for bad in ({'key_shares': [25]}, {'trust_anchors': ['zz']}, {'trust_anchors': ['']},
+    for bad in ({'key_shares': [25]}, {'key_shares': [23, 29]},
+                {'trust_anchors': ['zz']}, {'trust_anchors': ['']},
                 {'grease_signature_algorithms': 1}):
         with pytest.raises((TypeError, ValueError)):
             TLSConfig.from_fingerprint(dict(SAMPLE, **bad)).options()

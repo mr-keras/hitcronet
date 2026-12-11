@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-11",
+  "release_status": "release-validated",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
+  "excluded_manual_probe": "tests/test_11.py",
+  "platforms": {
+    "macos-arm64": {
+      "sha256": "d79a1d979bcc19c532a08a3f2df3148ddf185b4066b26bcfda68be3d08aff7e5",
+      "native_tests": {
+        "tests": 128,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "full_tests": {
+        "tests": 252,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "passed": 252,
+      "release_junit": "native/macos/verification/release-0.1.3-full.xml"
+    },
+    "linux-x64": {
+      "sha256": "18c0711792a4cc9cb1c4593529f9311a8b65c9165bcd765525cedfb54110a314",
+      "native_tests": {
+        "tests": 128,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "full_tests": {
+        "tests": 252,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "passed": 252,
+      "release_junit": "native/linux/verification/release-0.1.3-full.xml"
+    },
+    "windows-x64": {
+      "sha256": "49359067be4beb299f950330e6d0900d0758d073dfa9d5b3721eaec8938e5758",
+      "native_tests": {
+        "tests": 128,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "full_tests": {
+        "tests": 252,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2
+      },
+      "passed": 250,
+      "release_junit": "native/windows/verification/release-0.1.3-full.xml"
+    }
+  },
+  "version": "0.1.3"
+}

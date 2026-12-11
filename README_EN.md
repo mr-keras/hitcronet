@@ -244,8 +244,8 @@ These policies do not change Cronet's internal retry behavior.
 HTTP/3 is included in the bundled libraries and tested with Client, AsyncClient,
 Requests Session, streaming, and HTTPS fallback when UDP is unavailable. QUIC
 negotiation uses server Alt-Svc information, so the first response may use HTTPS.
-`enable_quic=False` disables it. Raw TLS or custom HTTP/2 fingerprints disable
-QUIC. Self-signed local tests explicitly disable certificate verification;
+`enable_quic=False` disables it. TLS profiles require native fingerprint patch v3 to configure QUIC TLS 1.3 ClientHello fields. Use `enable_quic=False` for TCP-only profiles. Explicit `key_shares` must follow the relative order of `groups`. HTTP/2 settings do not
+change QUIC transport parameters or HTTP/3 SETTINGS. Self-signed local tests explicitly disable certificate verification;
 normal requests retain verification by default.
 
 Regression results: macOS/Linux 224 passed; Windows 222 passed with two

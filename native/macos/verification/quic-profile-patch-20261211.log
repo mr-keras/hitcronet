@@ -1,0 +1,4 @@
++ git apply --check --whitespace=nowarn /Users/apple/Desktop/hitgithub/hitcronet/native/patches/0001-hitcronet-145.patch
++ git apply --whitespace=nowarn /Users/apple/Desktop/hitgithub/hitcronet/native/patches/0001-hitcronet-145.patch
+Complete patch already applied; leaving source unchanged.
+{"files": 58, "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464", "source_state": "patched", "repeat_application": "passed"}

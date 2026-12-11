@@ -169,6 +169,8 @@ class TLSConfig:
         shares = _sequence(self.key_shares, "key_shares")
         if any(group not in groups for group in shares):
             raise ValueError("key_shares must be present in groups")
+        if shares != tuple(group for group in groups if group in shares):
+            raise ValueError("key_shares must follow the supported groups order")
         if shares and 51 not in extensions:
             raise ValueError("key_shares requires extension 51")
         if type(self.grease_signature_algorithms) is not bool:

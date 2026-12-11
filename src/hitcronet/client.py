@@ -95,6 +95,17 @@ class _Core:
             if (tls.key_shares or tls.trust_anchors or tls.grease_signature_algorithms) and self.native.HitcronetFingerprintVersion() < 2:
                 raise InitializationError("Extended TLS profile options require native fingerprint patch v2")
             profile = tls_options["hitcronet_tls_profile"]
+            if enable_quic:
+                if self.native.HitcronetFingerprintVersion() < 3:
+                    raise InitializationError(
+                        "QUIC TLS profiles require native fingerprint patch v3; "
+                        "upgrade the native library or set enable_quic=False")
+                if (profile["max_version"] < 0x0304 or
+                        not {13, 16, 43, 51}.issubset(profile["extensions"]) or
+                        not any(c in (4865, 4866, 4867) for c in profile["ciphers"])):
+                    raise ValueError("QUIC TLS profiles require TLS 1.3 ciphers, ALPN, "
+                                     "signature_algorithms, supported_versions and key_share; "
+                                     "set enable_quic=False for TCP-only profiles")
             if not enable_http2 and "h2" in profile["alpn"]:
                 raise ValueError("Fingerprint ALPN h2 requires enable_http2=True")
         if tls is not None and not hasattr(self.native, "EngineParams_proxy_rules_set"):
@@ -249,11 +260,6 @@ class Client:
             if tls is not None:
                 raise ValueError("Pass tls=TLSConfig(...) or ja3/ja4, not both")
             tls = TLSConfig(ja3=ja3, ja4=ja4)
-        if http2 is not None:
-            enable_quic = False
-        if tls is not None and tls.has_fingerprint:
-            # Fingerprint control is defined for TCP; QUIC uses a separate TLS path.
-            enable_quic = False
         if base_url is not None:
             _text(base_url, "base_url")
             parts = urlsplit(base_url)

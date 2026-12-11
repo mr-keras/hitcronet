@@ -83,8 +83,11 @@ def check_source(source, data):
     version = '.'.join(values[key] for key in ('MAJOR', 'MINOR', 'BUILD', 'PATCH'))
     if version != data['chromium_version']:
         raise BuildError(f'Expected Chromium {data["chromium_version"]}, got {version}')
-    for directory, expected in ((source, data['chromium_revision']),
-                                (source / 'third_party/boringssl/src', data['boringssl_revision'])):
+    revisions = [(source, data['chromium_revision']),
+                 (source / 'third_party/boringssl/src', data['boringssl_revision'])]
+    if data.get('quiche_revision'):
+        revisions.append((source / 'net/third_party/quiche/src', data['quiche_revision']))
+    for directory, expected in revisions:
         result = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=directory,
                                 check=True, capture_output=True, text=True)
         if Path(result.stdout.strip()).resolve() != directory.resolve():
@@ -193,8 +196,8 @@ def verify_library(library):
     missing = [name for name in EXTENSION_SIGNATURES if not hasattr(native, name)]
     if missing or not native.supports_upload:
         raise BuildError(f'Native extension ABI is incomplete: {missing}')
-    if native.HitcronetFingerprintVersion() < 2:
-        raise BuildError('Native fingerprint patch marker is missing/outdated')
+    if native.HitcronetFingerprintVersion() < 3:
+        raise BuildError('Native fingerprint patch v3 is required for QUIC TLS profiles')
 
 
 def tests(library, output):

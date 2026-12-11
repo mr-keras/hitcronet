@@ -81,7 +81,7 @@ Python 代码
 | TLS 指纹 / 浏览器样本 | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | 速度（定性） | 🐇🐇 | 🐇 | 🐇🐇 | 🐇🐇 | 🐇🐇 | 🐇🐇 |
 
-¹ hitcronet 的 HTTP/3 依赖 Cronet QUIC、服务端和网络 UDP 通路；已验证同步、异步、Requests Session、流式读取和 UDP 不通时的 HTTPS 回退；公网环境仍取决于 UDP 可达性。启用原始 TLS 指纹或 HTTP/2 指纹时会关闭 QUIC。<br>
+¹ hitcronet 的 HTTP/3 依赖 Cronet QUIC、服务端和网络 UDP 通路；已验证同步、异步、Requests Session、流式读取和 UDP 不通时的 HTTPS 回退；公网环境仍取决于 UDP 可达性。TLS profile 可控制 QUIC 的 TLS 1.3 ClientHello；HTTP/2 指纹只用于 h2，不会改写 QUIC transport parameters 或 HTTP/3 SETTINGS。<br>
 ² pycurl 的 HTTP/3 取决于 libcurl 的编译后端和运行时 TLS / QUIC 依赖。<br>
 ³ curl_cffi 的 HTTP/3 也取决于其发布版本、底层 curl 构建和目标环境。<br>
 ⁴ 0.1.1 的 `Client` / `AsyncClient` 内置 `RetryConfig`，支持退避、Retry-After、方法限制和总截止时间；Requests 入口沿用 `HTTPAdapter(max_retries=Retry(...))`。这些是客户端请求重试，不是修改 Cronet 的内部重试。requests 需要配置 Adapter；httpx 传输层的 retries 主要针对连接失败。<br>
@@ -224,7 +224,7 @@ async def fetch():
 
 上传重试从原始文件位置回卷。流式响应交给调用方后不再重试读取错误，避免重复交付已消费的数据。重试次数不计为重定向历史，同一次请求的重定向共享重试预算。
 
-HTTP/3 无需新增依赖，平台库已包含 QUIC。重复请求可经服务端 `Alt-Svc` 自动切到 `h3`；第一条请求可能仍为 HTTPS。`enable_quic=False` 强制禁用，UDP 不可用时回退 HTTPS。真实站点默认保持证书验证；本地自签名测试才显式使用 `verify=False`。TLS 原始指纹或 HTTP/2 定制会关闭 QUIC。
+HTTP/3 无需新增依赖，平台库已包含 QUIC。重复请求可经服务端 `Alt-Svc` 自动切到 `h3`；第一条请求可能仍为 HTTPS。`enable_quic=False` 强制禁用，UDP 不可用时回退 HTTPS。真实站点默认保持证书验证；本地自签名测试才显式使用 `verify=False`。TLS profile 可应用到 QUIC 的 TLS 1.3 ClientHello；`HTTP2Config` 仅控制 h2，不会改写 QUIC transport parameters 或 HTTP/3 SETTINGS。
 
 ### 单次同步请求
 
@@ -763,7 +763,7 @@ with Client(proxy="DIRECT", tls=tls) as client:
 
 默认验证服务端证书。`Client(verify=False)` 显式关闭验证，也适用于同一 Engine 的 WSS；此选项适合受控测试服务。原生 `Client` / `AsyncClient` 暂不支持自定义 CA 文件和客户端证书；Requests 入口通过标准传输处理这两项配置。
 
-`TLSConfig` 的名称配置入口可设置 **TLS 1.2** 密码套件及顺序、受支持曲线、ALPS 新旧扩展编号和扩展随机排列开关；此入口的 TLS 1.3 密码套件保持 BoringSSL 默认。不支持的名称会报错。原始 JA3 / JA4_r / JA4_ro 配置入口还可控制 TLS 1.3 密码套件及扩展顺序。JA3 不包含签名算法，若要同时匹配样本 JA4，需传入样本的 `signature_algorithms`；JA4 不包含曲线组，需显式传入 `groups`。JA4_r 已排序，不能恢复样本原始顺序；需要原始顺序时使用 JA3 或 JA4_ro。TLS 配置测试检查了实际 TCP ClientHello；不保证 QUIC 使用同样的自定义设置。样本冒烟结果见 `native/macos/README.md`。
+`TLSConfig` 的名称配置入口可设置 **TLS 1.2** 密码套件及顺序、受支持曲线、ALPS 新旧扩展编号和扩展随机排列开关；此入口的 TLS 1.3 密码套件保持 BoringSSL 默认。不支持的名称会报错。原始 JA3 / JA4_r / JA4_ro 配置入口还可控制 TLS 1.3 密码套件及扩展顺序。JA3 不包含签名算法，若要同时匹配样本 JA4，需传入样本的 `signature_algorithms`；JA4 不包含曲线组，需显式传入 `groups`。JA4_r 已排序，不能恢复样本原始顺序；需要原始顺序时使用 JA3 或 JA4_ro。TLS profile 测试检查了实际 TCP 和 QUIC 首次 ClientHello；QUIC 使用其中适用的 TLS 1.3 字段。名称配置入口仍按 TCP 选项定义。样本冒烟结果见 `native/macos/README.md`。
 
 ## 🎯 浏览器样本与指纹配置
 
@@ -825,7 +825,7 @@ with Client(fingerprint=sample) as client:
 response = requests.get("https://example.com", fingerprint=sample)
 ```
 
-`AsyncClient(fingerprint=sample)` 和 `requests.Session(fingerprint=sample)` 同样适用。内置样本随包安装，无需测试目录或额外下载。指纹配置自动使用 TCP，关闭 QUIC。
+`AsyncClient(fingerprint=sample)` 和 `requests.Session(fingerprint=sample)` 同样适用。内置样本随包安装，无需测试目录或额外下载。profile 可用于 QUIC TLS 1.3，需要原生指纹补丁 v3；QUIC 会将 TCP profile 投影到可用的 TLS 1.3 字段，并使用 h3 ALPN / QUIC transport parameters。TLS 1.2-only 等不兼容 profile 请设置 `enable_quic=False`。显式 `key_shares` 必须遵循 `groups` 的相对顺序。
 
 字典支持 `ja3_text`（或原始 `ja3`）、`ja4_ro` / `ja4_r`（或原始 `ja4`），以及显式的 `groups`、`signature_algorithms`、`alpn`。只有 JA4 时必须提供 `groups`；只有 JA3 时签名算法采用默认值，可通过 `signature_algorithms` 补充。也可用 `Client(fingerprint="771,...")` 或已有的 `Client(ja3="771,...")` 只设置 JA3。哈希值无法还原原始配置。
 
@@ -845,7 +845,7 @@ with Session(http2=http2) as s:
     print(s.get("https://example.com").status_code)
 ```
 
-`HTTP2Config` 控制 SETTINGS 值与发送顺序、连接 WINDOW_UPDATE、四个伪头的顺序及 HEADERS 是否带优先级。独立 PRIORITY 帧暂不支持；解析非零 PRIORITY 样本时明确报错。HTTP/2 配置会禁用 QUIC；不启用 HTTP/2 时不能传该配置。`profile` 或 `fingerprint` 字典中的 `akamai_text` 自动应用，可用显式 `http2` 覆盖。抓包验证覆盖默认样本和乱序 SETTINGS/伪头自定义配置，不代表所有 HTTP/2 行为已模拟浏览器。
+`HTTP2Config` 控制 SETTINGS 值与发送顺序、连接 WINDOW_UPDATE、四个伪头的顺序及 HEADERS 是否带优先级。独立 PRIORITY 帧暂不支持；解析非零 PRIORITY 样本时明确报错。HTTP/2 配置不禁用 QUIC；仅在协商 h2 时生效，不启用 HTTP/2 时不能传该配置。`profile` 或 `fingerprint` 字典中的 `akamai_text` 自动应用，可用显式 `http2` 覆盖。抓包验证覆盖默认样本和乱序 SETTINGS/伪头自定义配置，不代表所有 HTTP/2 行为已模拟浏览器。
 
 TLS 原始指纹配置新增 `key_shares=(29, 23)`、`trust_anchors=("010203", "abcd")` 和 `grease_signature_algorithms=True`。前者必须属于 supported groups，Trust Anchor IDs 为十六进制字符串并需要扩展 51764。平台 wheel 中的原生库提供这些设置，已有抓包测试检查扩展内容。`TLSConfig.from_fingerprint(sample)` 会读取同名字段。
 
@@ -932,7 +932,7 @@ python -m pytest -q --ignore=tests/test_11.py
 <details>
 <summary><b>为什么启用了 QUIC，响应仍然是 h2？</b></summary>
 
-协议协商取决于服务端、代理和 UDP 通路。2026-12-09 公网复测发出 10 个 QUIC 包、收到 0 个，成功响应仍使用 HTTP/2。修复 QUIC 的证书开关后，本地临时 HTTP/3 服务已在 `verify=False` 下返回 `h3`；默认验证仍拒绝自签名证书。本地成功与公网 UDP 不通是两项独立结果。详细记录见 [HTTP/3 复测](https://github.com/mr-keras/hitcronet/blob/main/native/macos/README.md#http3-复测2026-12-09)。设置 TLS 原始指纹或 HTTP/2 配置时会主动关闭 QUIC。
+协议协商取决于服务端、代理和 UDP 通路。2026-12-09 公网复测发出 10 个 QUIC 包、收到 0 个，成功响应仍使用 HTTP/2。修复 QUIC 的证书开关后，本地临时 HTTP/3 服务已在 `verify=False` 下返回 `h3`；默认验证仍拒绝自签名证书。本地成功与公网 UDP 不通是两项独立结果。详细记录见 [HTTP/3 复测](https://github.com/mr-keras/hitcronet/blob/main/native/macos/README.md#http3-复测2026-12-09)。profile 现在可以应用到 QUIC 的 TLS 1.3 ClientHello；`HTTP2Config` 和 HTTP/3 SETTINGS、QUIC transport parameters 仍是分开的配置。
 
 </details>
 

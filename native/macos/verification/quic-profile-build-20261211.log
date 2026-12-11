@@ -1,0 +1,143 @@
+Chromium 145.0.7632.218; source state: patched
+Complete patch already applied; leaving source unchanged.
++ /Users/apple/chromium-work/chromium-145/build-tools/gn gen /Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64 --root-target=//components/cronet:cronet
+Done. Made 2247 targets from 488 files in 1017ms
++ /Users/apple/chromium-work/chromium-145/build-tools/ninja -C /Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64 components/cronet:cronet -j 6
+ninja: Entering directory `/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64'
+[1/111] CXX obj/net/net/http_cache_writers.o
+[2/111] CXX obj/net/net/http_basic_stream.o
+[3/111] CXX obj/net/net/http_auth_controller.o
+[4/111] CXX obj/net/net/bidirectional_stream.o
+[5/111] CXX obj/net/net/http_cache.o
+[6/111] CXX obj/net/net/http_cache_transaction.o
+[7/111] CXX obj/net/net/http_network_layer.o
+[8/111] CXX obj/net/net/http_network_session_peer.o
+[9/111] CXX obj/net/net/http_network_session.o
+[10/111] CXX obj/net/net/http_proxy_client_socket.o
+[11/111] CXX obj/net/net/http_proxy_connect_job.o
+[12/111] CXX obj/net/net/http_response_body_drainer.o
+[13/111] CXX obj/net/net/http_network_transaction.o
+[14/111] CXX obj/net/net/http_server_properties.o
+[15/111] CXX obj/net/net/http_stream_factory.o
+[16/111] CXX obj/net/net/http_stream_parser.o
+[17/111] CXX obj/net/net/http_stream_key.o
+[18/111] CXX obj/net/net/http_stream_factory_job.o
+[19/111] CXX obj/net/net/http_stream_factory_job_controller.o
+[20/111] CXX obj/net/net/http_stream_pool.o
+[21/111] CXX obj/net/net/http_stream_pool_attempt.o
+[22/111] CXX obj/net/net/http_stream_pool_handle.o
+[23/111] CXX obj/net/net/http_stream_pool_group.o
+[24/111] CXX obj/net/net/http_stream_pool_ip_endpoint_state_tracker.o
+[25/111] CXX obj/net/net/http_stream_pool_attempt_manager.o
+[26/111] CXX obj/net/net/proxy_client_socket.o
+[27/111] CXX obj/net/net/http_stream_request.o
+[28/111] CXX obj/net/net/http_stream_pool_job.o
+[29/111] CXX obj/net/net/http_stream_pool_quic_attempt.o
+[30/111] CXX obj/net/net/http_stream_pool_tcp_based_attempt.o
+[31/111] CXX obj/net/net/http_stream_pool_job_controller.o
+[32/111] CXX obj/net/net/bidirectional_stream_quic_impl.o
+[33/111] CXX obj/net/net/net_log_util.o
+[34/111] CXX obj/net/net/quic_chromium_client_stream.o
+[35/111] CXX obj/net/net/quic_chromium_packet_writer.o
+[36/111] CXX obj/net/net/dedicated_web_transport_http3_client.o
+[37/111] CXX obj/net/net/quic_crypto_client_stream_factory.o
+[38/111] CXX obj/net/net/quic_chromium_client_session.o
+[39/111] CXX obj/net/net/quic_connectivity_monitor.o
+[40/111] CXX obj/net/net/quic_proxy_client_socket.o
+[41/111] CXX obj/net/net/quic_http_stream.o
+[42/111] CXX obj/net/net/quic_proxy_datagram_client_socket.o
+[43/111] CXX obj/net/net/quic_session_attempt.o
+[44/111] CXX obj/net/net/quic_session_attempt_request.o
+[45/111] CXX obj/net/net/quic_session_attempt_manager.o
+[46/111] CXX obj/net/net/quic_session_pool_direct_job.o
+[47/111] CXX obj/net/net/quic_session_pool_job.o
+[48/111] CXX obj/net/net/quic_session_pool.o
+[49/111] CXX obj/net/net/web_transport_client.o
+[50/111] CXX obj/net/net/shared_dictionary_network_transaction.o
+[51/111] CXX obj/net/net/client_socket_factory.o
+[52/111] CXX obj/net/net/shared_dictionary_network_transaction_factory.o
+[53/111] CXX obj/net/net/quic_session_pool_proxy_job.o
+[54/111] CXX obj/net/net/client_socket_handle.o
+[55/111] CXX obj/net/net/client_socket_pool.o
+[56/111] CXX obj/net/net/connect_job_factory.o
+[57/111] CXX obj/net/net/client_socket_pool_manager.o
+[58/111] CXX obj/net/net/connect_job.o
+[59/111] CXX obj/net/net/client_socket_pool_manager_impl.o
+[60/111] CXX obj/net/net/connect_job_params.o
+[61/111] CXX obj/net/net/network_binding_client_socket_factory.o
+[62/111] CXX obj/net/net/socks_connect_job.o
+[63/111] CXX obj/net/net/ssl_client_socket.o
+[64/111] CXX obj/net/net/connect_job_params_factory.o
+[65/111] CXX obj/net/net/ssl_client_socket_impl.o
+../../net/socket/ssl_client_socket_impl.cc:773:35: warning: '&&' within '||' [-Wlogical-op-parentheses]
+  773 |       if (!cipher || id >= 0x1301 && id <= 0x1303)
+      |                   ~~ ~~~~~~~~~~~~~^~~~~~~~~~~~~~~
+../../net/socket/ssl_client_socket_impl.cc:773:35: note: place parentheses around the '&&' expression to silence this warning
+  773 |       if (!cipher || id >= 0x1301 && id <= 0x1303)
+      |                                   ^              
+      |                      (                           )
+1 warning generated.
+[66/111] CXX obj/net/net/tcp_stream_attempt.o
+[67/111] CXX obj/net/net/tls_stream_attempt.o
+[68/111] CXX obj/net/net/ssl_connect_job.o
+[69/111] CXX obj/net/net/stream_attempt.o
+[70/111] CXX obj/net/net/transport_connect_job.o
+[71/111] CXX obj/net/net/transport_connect_sub_job.o
+[72/111] CXX obj/net/net/websocket_endpoint_lock_manager.o
+[73/111] CXX obj/net/net/transport_client_socket_pool.o
+[74/111] CXX obj/net/net/bidirectional_stream_spdy_impl.o
+[75/111] CXX obj/net/net/websocket_transport_client_socket_pool.o
+[76/111] CXX obj/net/net/spdy_http_stream.o
+[77/111] CXX obj/net/net/spdy_proxy_client_socket.o
+[78/111] CXX obj/net/net/spdy_write_queue.o
+[79/111] CXX obj/net/net/ssl_config_service_defaults.o
+[80/111] CXX obj/net/net/spdy_stream.o
+[81/111] CXX obj/net/net/ssl_config_service.o
+[82/111] CXX obj/net/net/spdy_session_pool.o
+[83/111] CXX obj/net/net/ssl_server_config.o
+[84/111] CXX obj/net/net/spdy_session.o
+[85/111] CXX obj/net/net/websocket_basic_stream_adapters.o
+[86/111] CXX obj/net/net/url_request_context.o
+[87/111] CXX obj/net/net/websocket_basic_stream.o
+[88/111] CXX obj/net/net/websocket_basic_handshake_stream.o
+[89/111] CXX obj/net/net/url_request_context_builder.o
+[90/111] CXX obj/net/net/url_request_http_job.o
+[91/111] CXX obj/net/net/websocket_handshake_stream_base.o
+[92/111] CXX obj/net/net/websocket_http2_handshake_stream.o
+[93/111] CXX obj/net/net/websocket_handshake_stream_create_helper.o
+[94/111] CXX obj/net/net/websocket_http3_handshake_stream.o
+[95/111] CXX obj/net/net/websocket_stream.o
+[96/111] CXX obj/net/dns/dns/dns_client.o
+[97/111] CXX obj/net/dns/dns/dns_transaction.o
+[98/111] CXX obj/net/dns/dns/address_sorter_posix.o
+[99/111] CXX obj/net/dns/dns/host_resolver_manager_request_impl.o
+[100/111] CXX obj/components/cronet/cronet_common/cronet_ssl_config_service.o
+[101/111] CXX obj/net/dns/dns/host_resolver_manager_service_endpoint_request_impl.o
+[102/111] CXX obj/net/dns/dns/host_resolver_manager.o
+[103/111] CXX obj/components/cronet/cronet_common/tls_curve_mapper.o
+[104/111] CXX obj/components/cronet/cronet_common/cronet_prefs_manager.o
+[105/111] LIBTOOL-STATIC obj/net/libnet.a
+[106/111] CXX obj/components/cronet/cronet_common/cronet_context.o
+[107/111] CXX obj/components/cronet/cronet_common/url_request_context_config.o
+[108/111] CXX obj/components/grpc_support/grpc_support/bidirectional_stream.o
+[109/111] CXX obj/components/cronet/native/cronet_native_impl/engine.o
+[110/111] CXX obj/components/grpc_support/grpc_support/bidirectional_stream_c.o
+[111/111] SOLINK libcronet.145.0.7632.218.dylib libcronet.145.0.7632.218.dylib.TOC
++ /opt/anaconda3/bin/python -m pytest -q tests/test_integration.py tests/test_extensions.py tests/test_http2.py tests/test_http3.py tests/test_retry.py --junitxml=/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/hitcronet-tests.xml
+........................................................................ [ 56%]
+........................................................                 [100%]
+- generated xml file: /Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/hitcronet-tests.xml -
+128 passed in 62.83s (0:01:02)
+{
+  "chromium_version": "145.0.7632.218",
+  "target": "macos-arm64",
+  "library": "/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/libcronet.145.0.7632.218.dylib",
+  "sha256": "d79a1d979bcc19c532a08a3f2df3148ddf185b4066b26bcfda68be3d08aff7e5",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
+  "tests": {
+    "tests": 128,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hitcronet" # 包名
-version = "0.1.2"
+version = "0.1.3"
 description = "Python HTTP client backed by the Cronet C API, with bundled Chromium networking libraries."
 readme = "README.md"
 requires-python = ">=3.9"

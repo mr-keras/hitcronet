@@ -268,7 +268,7 @@ diff --git a/components/cronet/cronet_ssl_config_service.cc b/components/cronet/
 new file mode 100644
 --- /dev/null
 +++ b/components/cronet/cronet_ssl_config_service.cc
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,170 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -400,6 +400,7 @@ new file mode 100644
 +    ids("groups", &config_.hitcronet_group_ids);
 +    std::vector<uint16_t> key_shares;
 +    ids("key_shares", &key_shares);
++    config_.hitcronet_explicit_key_shares = !key_shares.empty();
 +    if (const auto* anchors = profile.FindList("trust_anchors"))
 +      for (const auto& value : *anchors) config_.hitcronet_trust_anchors.push_back(value.GetInt());
 +    config_.hitcronet_grease_signature_algorithms =
@@ -1459,7 +1460,7 @@ diff --git a/components/cronet/native/engine.cc b/components/cronet/native/engin
  
  }  // namespace cronet
  
-+extern "C" CRONET_EXPORT int Cronet_HitcronetFingerprintVersion() { return 2; }
++extern "C" CRONET_EXPORT int Cronet_HitcronetFingerprintVersion() { return 3; }
 +
  CRONET_EXPORT Cronet_EnginePtr Cronet_Engine_Create() {
    return new cronet::Cronet_EngineImpl();
@@ -2660,7 +2661,7 @@ diff --git a/net/spdy/spdy_session.cc b/net/spdy/spdy_session.cc
 diff --git a/net/ssl/ssl_config_service.h b/net/ssl/ssl_config_service.h
 --- a/net/ssl/ssl_config_service.h
 +++ b/net/ssl/ssl_config_service.h
-@@ -87,10 +87,42 @@
+@@ -87,10 +87,43 @@
    // TLS 1.3 to prefer AES-256-GCM over AES-128-GCM over ChaCha20-Poly1305.
    bool tls13_cipher_prefer_aes_256 = false;
  
@@ -2678,6 +2679,7 @@ diff --git a/net/ssl/ssl_config_service.h b/net/ssl/ssl_config_service.h
 +  std::string hitcronet_http2_pseudo_order;
 +  bool hitcronet_http2_header_priority = true;
 +  bool hitcronet_profile = false;
++  bool hitcronet_explicit_key_shares = false;
 +  std::vector<uint16_t> hitcronet_cipher_ids;
 +  std::vector<uint16_t> hitcronet_extension_ids;
 +  std::vector<uint16_t> hitcronet_signature_ids;
@@ -2718,12 +2720,13 @@ diff --git a/net/websockets/websocket_stream.cc b/net/websockets/websocket_strea
 diff --git a/third_party/boringssl/src/include/openssl/ssl.h b/third_party/boringssl/src/include/openssl/ssl.h
 --- a/third_party/boringssl/src/include/openssl/ssl.h
 +++ b/third_party/boringssl/src/include/openssl/ssl.h
-@@ -5277,6 +5277,15 @@
+@@ -5277,6 +5277,16 @@
  // SSL_set_permute_extensions configures whether sockets on |ssl| should
  // permute extensions. For now, this is only implemented for the ClientHello.
  OPENSSL_EXPORT void SSL_set_permute_extensions(SSL *ssl, int enabled);
 +
-+// hitcronet: configure an exact initial TCP ClientHello profile. IDs are in
++// hitcronet: configure an exact initial ClientHello profile. QUIC callers
++// must supply TLS 1.3 ciphers and QUIC-compatible extensions including 57. IDs are in
 +// host order. Supported native extensions only; does not add cryptographic
 +// implementations for signature schemes which this BoringSSL cannot verify.
 +OPENSSL_EXPORT void SSL_set_hitcronet_grease_sigalgs(SSL *ssl, int enabled);
@@ -2752,7 +2755,7 @@ diff --git a/third_party/boringssl/src/ssl/extensions.cc b/third_party/boringssl
  bool tls12_add_verify_sigalgs(const SSL_HANDSHAKE *hs, CBB *out) {
 +  if (!hs->ssl->server && !hs->config->hitcronet_signature_algorithms.empty()) {
 +    if (hs->config->hitcronet_grease_sigalgs &&
-+        !CBB_add_u16(out, ssl_get_grease_value(hs, ssl_grease_version))) return false;
++        !CBB_add_u16(out, ssl_get_grease_value(hs, ssl_grease_sigalg))) return false;
 +    for (uint16_t sigalg : hs->config->hitcronet_signature_algorithms) {
 +      if (!CBB_add_u16(out, sigalg)) return false;
 +    }
@@ -2845,7 +2848,17 @@ diff --git a/third_party/boringssl/src/ssl/handshake_client.cc b/third_party/bor
 diff --git a/third_party/boringssl/src/ssl/internal.h b/third_party/boringssl/src/ssl/internal.h
 --- a/third_party/boringssl/src/ssl/internal.h
 +++ b/third_party/boringssl/src/ssl/internal.h
-@@ -3243,6 +3243,12 @@
+@@ -1604,7 +1604,8 @@
+   ssl_grease_version,
+   ssl_grease_ticket_extension,
+   ssl_grease_ech_config_id,
+-  ssl_grease_last_index = ssl_grease_ech_config_id,
++  ssl_grease_sigalg,
++  ssl_grease_last_index = ssl_grease_sigalg,
+ };
+ 
+ enum tls12_server_hs_state_t {
+@@ -3243,6 +3244,12 @@
  
    X509_VERIFY_PARAM *param = nullptr;
  
@@ -2861,7 +2874,7 @@ diff --git a/third_party/boringssl/src/ssl/internal.h b/third_party/boringssl/sr
 diff --git a/third_party/boringssl/src/ssl/ssl_lib.cc b/third_party/boringssl/src/ssl/ssl_lib.cc
 --- a/third_party/boringssl/src/ssl/ssl_lib.cc
 +++ b/third_party/boringssl/src/ssl/ssl_lib.cc
-@@ -3147,6 +3147,46 @@
+@@ -3147,6 +3147,49 @@
    ctx->permute_extensions = !!enabled;
  }
  
@@ -2875,7 +2888,7 @@ diff --git a/third_party/boringssl/src/ssl/ssl_lib.cc b/third_party/boringssl/sr
 +    const uint16_t *signature_algorithms, size_t num_signature_algorithms) {
 +  if (!ssl->config || num_ciphers == 0 || num_extensions == 0 ||
 +      num_ciphers > 256 || num_extensions > 64 ||
-+      num_signature_algorithms > 128 || SSL_is_dtls(ssl) || SSL_is_quic(ssl)) {
++      num_signature_algorithms > 128 || SSL_is_dtls(ssl)) {
 +    return 0;
 +  }
 +  for (size_t i = 0; i < num_ciphers; ++i) {
@@ -2889,6 +2902,9 @@ diff --git a/third_party/boringssl/src/ssl/ssl_lib.cc b/third_party/boringssl/sr
 +    // Stateful extensions (PSK, early data, cookies) and unknown extensions
 +    // are intentionally rejected rather than forging an empty payload.
 +    switch (extensions[i]) {
++      case 57:
++        if (!SSL_is_quic(ssl)) return 0;
++        break;
 +      case 0: case 5: case 10: case 11: case 13: case 16: case 18:
 +      case 21: case 23: case 27: case 35: case 43: case 45: case 51:
 +      case 17513: case 17613: case 51764: case 65037: case 65281:
@@ -3042,3 +3058,140 @@ diff --git a/base/process/memory_win.cc b/base/process/memory_win.cc
    allocator_shim::UncheckedAlignedFree(ptr);
  #else
    _aligned_free(ptr);
+diff --git a/net/quic/quic_chromium_client_session.cc b/net/quic/quic_chromium_client_session.cc
+--- a/net/quic/quic_chromium_client_session.cc
++++ b/net/quic/quic_chromium_client_session.cc
+@@ -1714,6 +1714,45 @@
+     config.ech_config_list.assign(ech_config_list_.begin(),
+                                   ech_config_list_.end());
+   }
++  if (ssl_context_config.hitcronet_profile) {
++    // Project the TCP sample onto QUIC's TLS 1.3 handshake. HTTP/2 ALPS,
++    // TLS 1.2-only extensions and ciphers cannot be copied onto QUIC.
++    config.hitcronet_profile = true;
++    for (uint16_t cipher : ssl_context_config.hitcronet_cipher_ids) {
++      if (cipher >= 0x1301 && cipher <= 0x1303)
++        config.hitcronet_ciphers.push_back(cipher);
++    }
++    for (uint16_t extension : ssl_context_config.hitcronet_extension_ids) {
++      switch (extension) {
++        case 11: case 23: case 35: case 65281: case 17513: case 17613:
++          continue;
++        default: config.hitcronet_extensions.push_back(extension);
++      }
++    }
++    config.hitcronet_extensions.push_back(57);  // QUIC transport parameters.
++    config.hitcronet_signatures = ssl_context_config.hitcronet_signature_ids;
++    config.hitcronet_groups = ssl_context_config.GetSupportedGroups();
++    config.hitcronet_key_shares =
++        ssl_context_config.GetSupportedGroups(/*key_shares_only=*/true);
++    // When the sample omits key-share data, offer an interoperable classical
++    // fallback alongside the preferred hybrid share. Explicit samples stay exact.
++    if (!ssl_context_config.hitcronet_explicit_key_shares &&
++        config.hitcronet_key_shares.size() == 1 &&
++        config.hitcronet_key_shares[0] == 4588 &&
++        std::ranges::find(config.hitcronet_groups, 29) != config.hitcronet_groups.end()) {
++      config.hitcronet_key_shares.push_back(29);
++    }
++    config.hitcronet_grease_sigalgs =
++        ssl_context_config.hitcronet_grease_signature_algorithms;
++    config.early_data_enabled = false;
++    config.ech_grease_enabled = ssl_context_config.ech_enabled;
++    if (std::ranges::find(config.hitcronet_extensions, 51764) !=
++        config.hitcronet_extensions.end()) {
++      config.trust_anchor_ids = std::string(
++          ssl_context_config.hitcronet_trust_anchors.begin(),
++          ssl_context_config.hitcronet_trust_anchors.end());
++    }
++  }
+   if (ssl_context_config.ShouldAdvertiseTrustAnchorIDs()) {
+     config.trust_anchor_ids = base::as_string_view(
+         ssl_context_config.SelectTrustAnchorIDs(trust_anchor_ids_));
+diff --git a/net/third_party/quiche/src/quiche/quic/core/quic_types.h b/net/third_party/quiche/src/quiche/quic/core/quic_types.h
+--- a/net/third_party/quiche/src/quiche/quic/core/quic_types.h
++++ b/net/third_party/quiche/src/quiche/quic/core/quic_types.h
+@@ -866,6 +866,14 @@
+ // QuicSSLConfig contains configurations to be applied on a SSL object, which
+ // overrides the configurations in SSL_CTX.
+ struct QUICHE_EXPORT QuicSSLConfig {
++  // hitcronet TLS 1.3 projection, owned by each engine/session configuration.
++  bool hitcronet_profile = false;
++  bool hitcronet_grease_sigalgs = false;
++  std::vector<uint16_t> hitcronet_ciphers;
++  std::vector<uint16_t> hitcronet_extensions;
++  std::vector<uint16_t> hitcronet_signatures;
++  std::vector<uint16_t> hitcronet_groups;
++  std::vector<uint16_t> hitcronet_key_shares;
+   // Whether TLS early data should be enabled. If not set, default to enabled.
+   std::optional<bool> early_data_enabled;
+   // Whether TLS session tickets are supported. If not set, default to
+diff --git a/net/third_party/quiche/src/quiche/quic/core/quic_types.cc b/net/third_party/quiche/src/quiche/quic/core/quic_types.cc
+--- a/net/third_party/quiche/src/quiche/quic/core/quic_types.cc
++++ b/net/third_party/quiche/src/quiche/quic/core/quic_types.cc
+@@ -485,7 +485,14 @@
+ }
+ 
+ bool operator==(const QuicSSLConfig& lhs, const QuicSSLConfig& rhs) {
+-  return lhs.early_data_enabled == rhs.early_data_enabled &&
++  return lhs.hitcronet_profile == rhs.hitcronet_profile &&
++         lhs.hitcronet_grease_sigalgs == rhs.hitcronet_grease_sigalgs &&
++         lhs.hitcronet_ciphers == rhs.hitcronet_ciphers &&
++         lhs.hitcronet_extensions == rhs.hitcronet_extensions &&
++         lhs.hitcronet_signatures == rhs.hitcronet_signatures &&
++         lhs.hitcronet_groups == rhs.hitcronet_groups &&
++         lhs.hitcronet_key_shares == rhs.hitcronet_key_shares &&
++         lhs.early_data_enabled == rhs.early_data_enabled &&
+          lhs.disable_ticket_support == rhs.disable_ticket_support &&
+          lhs.signing_algorithm_prefs == rhs.signing_algorithm_prefs &&
+          lhs.client_cert_mode == rhs.client_cert_mode &&
+diff --git a/net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc b/net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc
+--- a/net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc
++++ b/net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc
+@@ -142,7 +142,7 @@
+   }
+ 
+   // Set a session to resume, if there is one.
+-  if (session_cache_) {
++  if (session_cache_ && !tls_connection_.ssl_config().hitcronet_profile) {
+     cached_state_ = session_cache_->Lookup(
+         server_id_, session()->GetClock()->WallNow(), SSL_get_SSL_CTX(ssl()));
+   }
+@@ -180,6 +180,26 @@
+                       "Client failed to set TLS Trust Anchor IDs");
+       return false;
+     }
++  }
++
++  const auto& profile = tls_connection_.ssl_config();
++  if (profile.hitcronet_profile) {
++    SSL_enable_ocsp_stapling(ssl());
++    SSL_enable_signed_cert_timestamps(ssl());
++    if (!SSL_set_hitcronet_profile(ssl(),
++            profile.hitcronet_ciphers.data(), profile.hitcronet_ciphers.size(),
++            profile.hitcronet_extensions.data(), profile.hitcronet_extensions.size(),
++            profile.hitcronet_signatures.data(), profile.hitcronet_signatures.size()) ||
++        !SSL_set1_group_ids(ssl(), profile.hitcronet_groups.data(),
++                           profile.hitcronet_groups.size()) ||
++        (!profile.hitcronet_key_shares.empty() &&
++         !SSL_set1_client_key_shares(ssl(), profile.hitcronet_key_shares.data(),
++                                    profile.hitcronet_key_shares.size()))) {
++      CloseConnection(QUIC_HANDSHAKE_FAILED, "Invalid hitcronet QUIC TLS profile");
++      return false;
++    }
++    SSL_set_hitcronet_grease_sigalgs(ssl(), profile.hitcronet_grease_sigalgs);
++    SSL_set_permute_extensions(ssl(), false);
+   }
+ 
+   // The compliance policy must be the last thing configured before the
+diff --git a/net/quic/quic_session_pool.cc b/net/quic/quic_session_pool.cc
+--- a/net/quic/quic_session_pool.cc
++++ b/net/quic/quic_session_pool.cc
+@@ -2433,6 +2433,8 @@
+   crypto_config->set_alps_use_new_codepoint(params_.use_new_alps_codepoint);
+ 
+   ConfigureQuicCryptoClientConfig(*crypto_config);
++  if (ssl_config_service_->GetSSLContextConfig().hitcronet_profile)
++    SSL_CTX_set_grease_enabled(crypto_config->ssl_ctx(), 1);
+ 
+   if (!prefer_aes_gcm_recorded_) {
+     bool prefer_aes_gcm =

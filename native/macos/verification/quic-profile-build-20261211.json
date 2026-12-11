@@ -1,0 +1,13 @@
+{
+  "chromium_version": "145.0.7632.218",
+  "target": "macos-arm64",
+  "library": "/Users/apple/chromium-work/chromium-145/src/out/Cronet-mac-arm64/libcronet.145.0.7632.218.dylib",
+  "sha256": "d79a1d979bcc19c532a08a3f2df3148ddf185b4066b26bcfda68be3d08aff7e5",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
+  "tests": {
+    "tests": 128,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

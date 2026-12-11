@@ -1,0 +1,13 @@
+{
+  "chromium_version": "145.0.7632.218",
+  "target": "windows-x64",
+  "library": "C:\\src\\chromium-145.0.7632.218\\src\\out\\HitCronet-windows-x64-system-rust\\cronet.145.0.7632.218.dll",
+  "sha256": "49359067be4beb299f950330e6d0900d0758d073dfa9d5b3721eaec8938e5758",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
+  "tests": {
+    "tests": 128,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

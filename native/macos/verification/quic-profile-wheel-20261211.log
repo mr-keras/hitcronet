@@ -1,0 +1,7 @@
+Processing ./dist/quic-profile-dev/hitcronet-0.1.3-py3-none-macosx_12_0_arm64.whl
+Installing collected packages: hitcronet
+Successfully installed hitcronet-0.1.3
+
+[notice] A new release of pip is available: 26.0.1 -> 26.3
+[notice] To update, run: pip install --upgrade pip
+Installed wheel: /tmp/hitcronet-quic-wheel-smoke/hitcronet/__init__.py native v3, protocol h3

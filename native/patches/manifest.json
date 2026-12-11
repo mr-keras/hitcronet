@@ -3,7 +3,7 @@
   "chromium_revision": "d864cf709544129e9a4f101247d08628a864dcc5",
   "boringssl_revision": "c88440cb71fa8bd7d758f6bd4fe14541acc81bdd",
   "patch": "0001-hitcronet-145.patch",
-  "patch_sha256": "40a4c9d845e9738a06bb44c8c4e76137722b69b4c19a591765fa901b5b1868fc",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
   "files": [
     {
       "path": "components/cronet/BUILD.gn",
@@ -33,7 +33,7 @@
     {
       "path": "components/cronet/cronet_ssl_config_service.cc",
       "before_sha256": null,
-      "after_sha256": "8621ae7022797268c9f444e259189001f3ec0a834a255ad094df644d5be911c3"
+      "after_sha256": "dcefcfbe6a507b8aa5312ca357bd66f4035aa9a89c2e3b2d43be4af853848d00"
     },
     {
       "path": "components/cronet/cronet_ssl_config_service.h",
@@ -73,7 +73,7 @@
     {
       "path": "components/cronet/native/engine.cc",
       "before_sha256": "602ee60c2128a023dee944947b56798ec5a4824b04016ccf5b5b697e23b71c7f",
-      "after_sha256": "6177cf7ed82b08a0df558b9e0317f790f1d6584bb7356f111f462676a64a9eeb"
+      "after_sha256": "34ea3057135d6851ae7d6078e3a724f169a2e45ae36b36f36924d07bd242df65"
     },
     {
       "path": "components/cronet/native/generated/cronet.idl_c.h",
@@ -198,7 +198,7 @@
     {
       "path": "net/ssl/ssl_config_service.h",
       "before_sha256": "42177b37846dda95e0e60ff842e9c16e473078fc4c04e3f6f5c2746b5c07cf3c",
-      "after_sha256": "2ce5b56801e389db006121723744c899da8e30883d25048b7e0456951eee37f7"
+      "after_sha256": "dd5db5109c951d90b87cd29db72d2e499ddb0a3b936cb03b4679e32e091caf56"
     },
     {
       "path": "net/websockets/websocket_stream.cc",
@@ -208,12 +208,12 @@
     {
       "path": "third_party/boringssl/src/include/openssl/ssl.h",
       "before_sha256": "a2370cec6b8f0bc043f02b339ec30eee732e49888da7056f5974f23608fb355c",
-      "after_sha256": "59b5d54319070604c2a066e5fd069da54494446b66b11c6c912d1488a743fb98"
+      "after_sha256": "dbe7dda15596a0fc40266e7463064851082f804e2f7bf3a61afa947fad722a8f"
     },
     {
       "path": "third_party/boringssl/src/ssl/extensions.cc",
       "before_sha256": "dbc49cfa61a4d4365107785e4e5b1a250da15185bc53366b7c2a891432b06a93",
-      "after_sha256": "04df1d3229ac9df0ee2516bb7a94d7eec79608eeec1747ba9343a32ed2523e3e"
+      "after_sha256": "c5f714fb355d03126af4504d4da70b274655d3994b034066b6fbc82b4bbc48c3"
     },
     {
       "path": "third_party/boringssl/src/ssl/handshake_client.cc",
@@ -223,12 +223,12 @@
     {
       "path": "third_party/boringssl/src/ssl/internal.h",
       "before_sha256": "33a5337dc42bb384d6980efd37614082ae7943889b5e8336888ef18eeacf27d9",
-      "after_sha256": "35e2d366a37141c47621acf7d71b11cc110f213cac807f4975f506894fe29f47"
+      "after_sha256": "ff7955929ccedbdd781317aae54d2d0c2c2dd0a9d608d1f20fc3aa63f76c025e"
     },
     {
       "path": "third_party/boringssl/src/ssl/ssl_lib.cc",
       "before_sha256": "9fe21c31dc3d694535d6dde9ab606413f85bed6acb95f09f409b903bf679fda2",
-      "after_sha256": "ae15a22c34e2ce8356a42e961f5bb265657d71abb4da242a35ba74835a8e71e6"
+      "after_sha256": "402ed4a1a907e5ccc3f15e33a0085d8ec7bd9f6205e1ac3a4a7945db0496867c"
     },
     {
       "path": "base/BUILD.gn",
@@ -269,6 +269,32 @@
       "path": "base/process/memory_win.cc",
       "before_sha256": "320d5d6708b5b72427c1a88a1c138e73dbe8f897215de35cdb7d452cff9e5238",
       "after_sha256": "04ba376e35dc54fae78a11aabcf209ac6f64c62d6de8093e613fa833ef42a23a"
+    },
+    {
+      "path": "net/quic/quic_chromium_client_session.cc",
+      "before_sha256": "85fb8ae30de37db3c4b50468ad60d53fb506b15e026503420c6583b0b0f085b9",
+      "after_sha256": "96d5407dc2a4cbdcbc4b8eec0cb42a6bdd3ab2f88c59701d1098c9959f0b6011"
+    },
+    {
+      "path": "net/third_party/quiche/src/quiche/quic/core/quic_types.h",
+      "before_sha256": "54f96c6f06c09cb63537c8283db6559ec11a7d49601acd751acc6ad9bcf432b4",
+      "after_sha256": "7fb116ac4b92186f5a6652387134c4174eab9637354c7b92b9a26d97a8d145d9"
+    },
+    {
+      "path": "net/third_party/quiche/src/quiche/quic/core/quic_types.cc",
+      "before_sha256": "e82d56a7eecfe37917f114f150b392f34b7ffa2dce01e3a50a0e6a8a9564950e",
+      "after_sha256": "0bcf971f4e517511e2ac481b5b0946221f1898a04e3c01f84ebcdfd681063939"
+    },
+    {
+      "path": "net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc",
+      "before_sha256": "25c484511ce9137e4cc2144948b56f476236f428e550395bfcdb308043228846",
+      "after_sha256": "540c414d5a97a5cb13ecdf5cfbb357c0d3e59bb5d04d6ae013bf069f137834ff"
+    },
+    {
+      "path": "net/quic/quic_session_pool.cc",
+      "before_sha256": "556e4a88d6852f97c3d850602832b0f914eeac5233be8377dd771b1855ab5619",
+      "after_sha256": "ebdb814a5fbaeb823063a8ef7371f6c2fc896d38ac9f91e965cef3decbe19c45"
     }
-  ]
+  ],
+  "quiche_revision": "022c607b07590ba1cf36ba3d0b24878ff3c03a77"
 }

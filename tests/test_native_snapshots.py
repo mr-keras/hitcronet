@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,3 +78,47 @@ def test_snapshot_process_listing_non_utf8(tmp_path, monkeypatch, busy):
             snapshots.assert_idle(output)
     else:
         snapshots.assert_idle(output)
+
+
+@pytest.mark.parametrize('image,busy', [
+    ('', False),
+    ('python.exe', False),
+    ('ninja.exe', True),
+    ('siso.exe', True),
+    ('NiNjA.ExE', True),
+    ('SiSo.ExE', True),
+])
+def test_snapshot_windows_process_listing(tmp_path, monkeypatch, image, busy):
+    listing = '"Image Name","PID","Session Name","Session#","Mem Usage"\r\n'
+    if image:
+        listing += f'"{image}","1234","Console","1","12,345 K"\r\n'
+
+    def process_listing(command, **kwargs):
+        assert command == ['tasklist', '/FO', 'CSV']
+        assert kwargs == {'text': True}
+        return listing
+
+    # Replace this module's OS reference without changing the host OS seen by
+    # pathlib or pytest, so the Windows branch runs on every test platform.
+    monkeypatch.setattr(snapshots, 'os', SimpleNamespace(name='nt'))
+    monkeypatch.setattr(snapshots.subprocess, 'check_output', process_listing)
+    if busy:
+        with pytest.raises(snapshots.build.BuildError, match='Wait for Ninja/Siso'):
+            snapshots.assert_idle(tmp_path)
+    else:
+        snapshots.assert_idle(tmp_path)
+
+
+def test_snapshot_windows_process_listing_failure(tmp_path, monkeypatch):
+    error = snapshots.subprocess.CalledProcessError(1, ['tasklist', '/FO', 'CSV'])
+
+    def process_listing(command, **kwargs):
+        assert command == error.cmd
+        assert kwargs == {'text': True}
+        raise error
+
+    monkeypatch.setattr(snapshots, 'os', SimpleNamespace(name='nt'))
+    monkeypatch.setattr(snapshots.subprocess, 'check_output', process_listing)
+    with pytest.raises(snapshots.subprocess.CalledProcessError) as caught:
+        snapshots.assert_idle(tmp_path)
+    assert caught.value is error

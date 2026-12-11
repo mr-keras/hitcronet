@@ -1,6 +1,6 @@
 # 跨平台原生构建
 
-统一入口为 `python native/build.py`。固定 Chromium **145.0.7632.218** 和其 DEPS 指定的 BoringSSL revision，完整补丁包含初始化、代理、WebSocket、TLS 及 JA3/JA4 指纹控制。版本、补丁 SHA-256、53 个文件修改前后的 SHA-256 都记录在 `patches/manifest.json`。
+统一入口为 `python native/build.py`。固定 Chromium **145.0.7632.218** 和其 DEPS 指定的 BoringSSL、QUICHE revision，完整补丁包含初始化、代理、WebSocket、TLS 及 JA3/JA4 指纹控制。版本、补丁 SHA-256、58 个文件修改前后的 SHA-256 都记录在 `patches/manifest.json`。开发版 QUIC TLS profile 需要原生指纹补丁 v3，验证状态见 [QUIC profile 回归记录](../docs/quic-profile-validation-20261211.md)。
 
 | 目标 | 构建主机 | 状态 |
 | --- | --- | --- |

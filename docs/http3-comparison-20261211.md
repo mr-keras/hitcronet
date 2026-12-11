@@ -100,3 +100,10 @@ python tools/compare_http3.py --output /tmp/h3-no-udp --samples 3 --hostname loc
 - curl_cffi：所有场景均正常；未显式指定 V3 时为 h2，指定 V3/V3ONLY 时为 h3。
 
 本次更正针对兼容性与测试环境，不改变此前观察到的 QUIC / HTTP3 指纹差异，也不宣称完成 Chrome HTTP/3 指纹仿真。
+
+
+## 2026-12-11 profile-over-QUIC follow-up
+
+The original table above records the 0.1.2 behavior. The subsequent 0.1.3 release projects supported TLS 1.3 fields from a TCP profile into QUIC: cipher order, groups/key shares, signature algorithms and the profile extension order (with QUIC transport parameters and h3 ALPN). A local aioquic peer now captures and verifies the QUIC ClientHello for Chrome and Safari samples over both IP and hostname origins.
+
+This does not make the HTTP/3 fingerprint identical to curl_cffi or Chrome: HTTP/3 SETTINGS, QUIC transport parameters, packet behavior and network paths remain independent. The comparison above still uses distinct QUIC implementations and measured values and should not be read as full browser equivalence.

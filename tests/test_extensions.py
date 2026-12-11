@@ -482,7 +482,8 @@ def test_native_socks5h_remote_dns(extended_library, api):
         assert proxy.targets == [(3, b'unresolvable.hitcronet.invalid')]
 
 
-def test_extended_tls_options_on_wire(extended_library):
+@pytest.mark.parametrize('key_shares', [[29, 23], [23, 29]])
+def test_extended_tls_options_on_wire(extended_library, key_shares):
     hellos = []
     class HelloHandler(socketserver.StreamRequestHandler):
         def handle(self):
@@ -494,7 +495,12 @@ def test_extended_tls_options_on_wire(extended_library):
                 records += header + payload
                 handshake += payload
             hellos.append(ClientHello.from_bytes(records))
-    sample = dict(FINGERPRINT_SAMPLE, key_shares=[29, 23], trust_anchors=['010203', 'abcd'],
+    parts = FINGERPRINT_SAMPLE['ja3_text'].split(',')
+    if key_shares == [23, 29]:
+        parts[3] = '23-29-4588-24'
+    signatures = TLSConfig.from_fingerprint(FINGERPRINT_SAMPLE).signature_algorithms
+    sample = dict(ja3_text=','.join(parts), signature_algorithms=signatures,
+                  key_shares=key_shares, trust_anchors=['010203', 'abcd'],
                   grease_signature_algorithms=True)
     tls = TLSConfig.from_fingerprint(sample)
     with running(SocksServer(('127.0.0.1', 0), HelloHandler)) as server:
@@ -512,7 +518,7 @@ def test_extended_tls_options_on_wire(extended_library):
             if group & 0x0f0f != 0x0a0a:
                 ids.append(group)
             shares = shares[4 + length:]
-        assert ids == [29, 23]
+        assert ids == key_shares
         first_sig = int.from_bytes(extensions[13][2:4], 'big')
         assert first_sig & 0x0f0f == 0x0a0a
 

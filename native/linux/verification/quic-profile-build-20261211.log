@@ -1,0 +1,142 @@
+Chromium 145.0.7632.218; source state: patched
+Complete patch already applied; leaving source unchanged.
++ /chromium/tools/gn gen /chromium/src/out/HitCronet-linux-x64 --root-target=//components/cronet:cronet
+Done. Made 2278 targets from 499 files in 1273ms
++ /usr/bin/ninja -C /chromium/src/out/HitCronet-linux-x64 components/cronet:cronet -j 4
+ninja: Entering directory `/chromium/src/out/HitCronet-linux-x64'
+[1/111] CXX obj/components/cronet/cronet_common/tls_curve_mapper.o
+[2/111] CXX obj/net/net/spdy_proxy_client_socket.o
+[3/111] CXX obj/net/net/spdy_http_stream.o
+[4/111] CXX obj/components/cronet/cronet_common/url_request_context_config.o
+[5/111] CXX obj/net/net/spdy_stream.o
+[6/111] CXX obj/net/net/spdy_write_queue.o
+[7/111] CXX obj/net/net/spdy_session.o
+[8/111] CXX obj/net/net/spdy_session_pool.o
+[9/111] CXX obj/net/net/ssl_config_service.o
+[10/111] CXX obj/net/net/ssl_config_service_defaults.o
+[11/111] CXX obj/net/net/ssl_server_config.o
+[12/111] CXX obj/net/net/url_request_context.o
+[13/111] CXX obj/net/net/url_request_context_builder.o
+[14/111] CXX obj/net/net/url_request_http_job.o
+[15/111] CXX obj/components/cronet/cronet_common/cronet_context.o
+[16/111] CXX obj/components/cronet/cronet_common/cronet_ssl_config_service.o
+[17/111] CXX obj/components/cronet/cronet_common/cronet_prefs_manager.o
+[18/111] CXX obj/components/cronet/native/cronet_native_impl/engine.o
+[19/111] CXX obj/components/grpc_support/grpc_support/bidirectional_stream_c.o
+[20/111] CXX obj/components/grpc_support/grpc_support/bidirectional_stream.o
+[21/111] CXX obj/net/net/http_stream_request.o
+[22/111] CXX obj/net/net/bidirectional_stream.o
+[23/111] CXX obj/net/net/http_auth_controller.o
+[24/111] CXX obj/net/net/http_basic_stream.o
+[25/111] CXX obj/net/net/http_cache.o
+[26/111] CXX obj/net/net/http_cache_writers.o
+[27/111] CXX obj/net/net/http_network_layer.o
+[28/111] CXX obj/net/net/http_cache_transaction.o
+[29/111] CXX obj/net/net/http_network_session.o
+[30/111] CXX obj/net/net/http_network_session_peer.o
+[31/111] CXX obj/net/net/http_proxy_client_socket.o
+[32/111] CXX obj/net/net/http_network_transaction.o
+[33/111] CXX obj/net/net/http_proxy_connect_job.o
+[34/111] CXX obj/net/net/http_response_body_drainer.o
+[35/111] CXX obj/net/net/http_server_properties.o
+[36/111] CXX obj/net/net/http_stream_factory.o
+[37/111] CXX obj/net/net/http_stream_factory_job.o
+[38/111] CXX obj/net/net/http_stream_factory_job_controller.o
+[39/111] CXX obj/net/net/http_stream_key.o
+[40/111] CXX obj/net/net/http_stream_parser.o
+[41/111] CXX obj/net/net/http_stream_pool.o
+[42/111] CXX obj/net/net/http_stream_pool_attempt.o
+[43/111] CXX obj/net/net/http_stream_pool_group.o
+[44/111] CXX obj/net/net/http_stream_pool_attempt_manager.o
+[45/111] CXX obj/net/net/http_stream_pool_handle.o
+[46/111] CXX obj/net/net/http_stream_pool_ip_endpoint_state_tracker.o
+[47/111] CXX obj/net/net/http_stream_pool_job.o
+[48/111] CXX obj/net/net/http_stream_pool_job_controller.o
+[49/111] CXX obj/net/net/proxy_client_socket.o
+[50/111] CXX obj/net/net/http_stream_pool_quic_attempt.o
+[51/111] CXX obj/net/net/http_stream_pool_tcp_based_attempt.o
+[52/111] CXX obj/net/net/net_log_util.o
+[53/111] CXX obj/net/net/bidirectional_stream_quic_impl.o
+[54/111] CXX obj/net/net/dedicated_web_transport_http3_client.o
+[55/111] CXX obj/net/net/quic_chromium_client_session.o
+[56/111] CXX obj/net/net/quic_chromium_packet_writer.o
+[57/111] CXX obj/net/net/quic_chromium_client_stream.o
+[58/111] CXX obj/net/net/quic_connectivity_monitor.o
+[59/111] CXX obj/net/net/quic_crypto_client_stream_factory.o
+[60/111] CXX obj/net/net/quic_proxy_client_socket.o
+[61/111] CXX obj/net/net/quic_http_stream.o
+[62/111] CXX obj/net/net/quic_proxy_datagram_client_socket.o
+[63/111] CXX obj/net/net/quic_session_attempt.o
+[64/111] CXX obj/net/net/quic_session_attempt_request.o
+[65/111] CXX obj/net/net/quic_session_attempt_manager.o
+[66/111] CXX obj/net/net/quic_session_pool.o
+[67/111] CXX obj/net/net/quic_session_pool_direct_job.o
+[68/111] CXX obj/net/net/quic_session_pool_job.o
+[69/111] CXX obj/net/net/quic_session_pool_proxy_job.o
+[70/111] CXX obj/net/net/web_transport_client.o
+[71/111] CXX obj/net/net/client_socket_factory.o
+[72/111] CXX obj/net/net/shared_dictionary_network_transaction_factory.o
+[73/111] CXX obj/net/net/shared_dictionary_network_transaction.o
+[74/111] CXX obj/net/net/client_socket_handle.o
+[75/111] CXX obj/net/net/client_socket_pool.o
+[76/111] CXX obj/net/net/client_socket_pool_manager.o
+[77/111] CXX obj/net/net/client_socket_pool_manager_impl.o
+[78/111] CXX obj/net/net/connect_job.o
+[79/111] CXX obj/net/net/connect_job_factory.o
+[80/111] CXX obj/net/net/connect_job_params.o
+[81/111] CXX obj/net/net/network_binding_client_socket_factory.o
+[82/111] CXX obj/net/net/connect_job_params_factory.o
+[83/111] CXX obj/net/net/socks_connect_job.o
+[84/111] CXX obj/net/net/ssl_client_socket.o
+[85/111] CXX obj/net/net/ssl_client_socket_impl.o
+../../net/socket/ssl_client_socket_impl.cc:773:35: warning: '&&' within '||' [-Wlogical-op-parentheses]
+  773 |       if (!cipher || id >= 0x1301 && id <= 0x1303)
+      |                   ~~ ~~~~~~~~~~~~~^~~~~~~~~~~~~~~
+../../net/socket/ssl_client_socket_impl.cc:773:35: note: place parentheses around the '&&' expression to silence this warning
+  773 |       if (!cipher || id >= 0x1301 && id <= 0x1303)
+      |                                   ^              
+      |                      (                           )
+1 warning generated.
+[86/111] CXX obj/net/net/ssl_connect_job.o
+[87/111] CXX obj/net/net/tcp_stream_attempt.o
+[88/111] CXX obj/net/net/stream_attempt.o
+[89/111] CXX obj/net/net/tls_stream_attempt.o
+[90/111] CXX obj/net/net/transport_connect_sub_job.o
+[91/111] CXX obj/net/net/transport_connect_job.o
+[92/111] CXX obj/net/net/websocket_endpoint_lock_manager.o
+[93/111] CXX obj/net/net/transport_client_socket_pool.o
+[94/111] CXX obj/net/net/bidirectional_stream_spdy_impl.o
+[95/111] CXX obj/net/net/websocket_transport_client_socket_pool.o
+[96/111] CXX obj/net/net/websocket_basic_handshake_stream.o
+[97/111] CXX obj/net/net/websocket_basic_stream.o
+[98/111] CXX obj/net/net/websocket_basic_stream_adapters.o
+[99/111] CXX obj/net/net/websocket_handshake_stream_base.o
+[100/111] CXX obj/net/net/websocket_handshake_stream_create_helper.o
+[101/111] CXX obj/net/net/websocket_http2_handshake_stream.o
+[102/111] CXX obj/net/net/websocket_http3_handshake_stream.o
+[103/111] CXX obj/net/net/websocket_stream.o
+[104/111] CXX obj/net/dns/dns/host_resolver_manager_request_impl.o
+[105/111] CXX obj/net/dns/dns/host_resolver_manager.o
+[106/111] CXX obj/net/dns/dns/dns_client.o
+[107/111] CXX obj/net/dns/dns/host_resolver_manager_service_endpoint_request_impl.o
+[108/111] CXX obj/net/dns/dns/address_sorter_posix.o
+[109/111] CXX obj/net/dns/dns/dns_transaction.o
+[110/111] AR obj/net/libnet.a
+[111/111] SOLINK ./libcronet.145.0.7632.218.so
++ /usr/bin/python3 -m pytest -q tests/test_integration.py tests/test_extensions.py tests/test_http2.py tests/test_http3.py tests/test_retry.py --junitxml=/chromium/src/out/HitCronet-linux-x64/hitcronet-tests.xml
+........................................................................ [ 56%]
+........................................................                 [100%]
+128 passed in 71.99s (0:01:11)
+{
+  "chromium_version": "145.0.7632.218",
+  "target": "linux-x64",
+  "library": "/chromium/src/out/HitCronet-linux-x64/libcronet.145.0.7632.218.so",
+  "sha256": "18c0711792a4cc9cb1c4593529f9311a8b65c9165bcd765525cedfb54110a314",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
+  "tests": {
+    "tests": 128,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

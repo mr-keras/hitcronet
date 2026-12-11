@@ -1,0 +1,13 @@
+{
+  "chromium_version": "145.0.7632.218",
+  "target": "linux-x64",
+  "library": "/chromium/src/out/HitCronet-linux-x64/libcronet.145.0.7632.218.so",
+  "sha256": "18c0711792a4cc9cb1c4593529f9311a8b65c9165bcd765525cedfb54110a314",
+  "patch_sha256": "40e4c469c8204d9ba57affebb866ebdd39eb5ac09b3db7d32b1da75c7e4d2464",
+  "tests": {
+    "tests": 128,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  }
+}

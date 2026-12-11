@@ -39,8 +39,8 @@ def check_library():
     version = library.Cronet_HitcronetFingerprintVersion
     version.restype = ctypes.c_int32
     version.argtypes = []
-    if version() < 2:
-        raise RuntimeError("Bundled library requires hitcronet fingerprint patch v2")
+    if version() < 3:
+        raise RuntimeError("Bundled library requires hitcronet fingerprint patch v3")
 
 
 class PlatformBuildPy(build_py):
